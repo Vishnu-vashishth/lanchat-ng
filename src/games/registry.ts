@@ -3,10 +3,9 @@ import { snakeGame } from './snake.js';
 import { blastGame } from './blast.js';
 import { paddleGame } from './paddle.js';
 import { doodleGame } from './doodle.js';
-import { eightsGame } from './eights.js';
 
 // Every game the arcade offers, in menu order.
-export const GAMES: GameDef[] = [snakeGame, blastGame, paddleGame, doodleGame, eightsGame];
+export const GAMES: GameDef[] = [snakeGame, blastGame, paddleGame, doodleGame];
 
 export function gameById(id: string): GameDef | undefined {
   return GAMES.find((g) => g.id === id);

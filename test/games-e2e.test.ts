@@ -140,12 +140,12 @@ test('panic key blanks the game, resize redraws, a vanished host is reported', a
   try {
     await bob.connect('127.0.0.1', alice.boundPort);
     await until(() => bob.listPeers()[0]?.nick === 'alice' && alice.listPeers()[0]?.nick === 'bob', 4000, 'hello exchange');
-    ta.type('/play eights\r');
-    await until(() => tb.vt.text().includes('opened a Crazy Eights table'), 4000, 'invite');
+    ta.type('/play blast\r');
+    await until(() => tb.vt.text().includes('opened a Blast Yard table'), 4000, 'invite');
     tb.type('/play\r');
-    await until(() => ta.vt.text().includes('PLAYERS 2/6'), 4000, 'seated');
+    await until(() => ta.vt.text().includes('PLAYERS 2/8'), 4000, 'seated');
     ta.type(KEY.enter);
-    await until(() => tb.vt.text().includes('CRAZY EIGHTS') && /card/.test(tb.vt.text()), 4000, 'dealt');
+    await until(() => tb.vt.text().includes('BLAST YARD') && /first to/.test(tb.vt.text()), 4000, 'match on');
 
     // Ctrl+X blanks the screen at once; nothing is drawn while hidden; again restores.
     tb.type('\x18');
@@ -155,11 +155,11 @@ test('panic key blanks the game, resize redraws, a vanished host is reported', a
     await wait(300);
     assert.equal(tb.vt.text().trim(), '', 'still blank, keys ignored');
     tb.type('\x18');
-    await until(() => tb.vt.text().includes('CRAZY EIGHTS'), 2000, 'restored');
+    await until(() => tb.vt.text().includes('BLAST YARD'), 2000, 'restored');
 
     // A smaller terminal: the screen redraws to fit without losing the game.
     tb.resize(90, 28);
-    await until(() => tb.vt.lines().length <= 28 && tb.vt.text().includes('CRAZY EIGHTS'), 2000, 'redrawn at 90x28');
+    await until(() => tb.vt.lines().length <= 28 && tb.vt.text().includes('BLAST YARD'), 2000, 'redrawn at 90x28');
 
     // The host's machine vanishes without a goodbye: only the connection drops
     // (closing alice's app first would send "the host closed the table" instead,

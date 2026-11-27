@@ -56,10 +56,10 @@ async function pair(): Promise<{ alice: ChatNode; bob: ChatNode; ta: ReturnType<
 test('a hostile host cannot crash or freeze a player with malformed frames', async () => {
   const { ta, tb, ub, done } = await pair();
   try {
-    ta.type('/play eights\r');
-    await until(() => tb.vt.text().includes('opened a Crazy Eights table'), 4000, 'invite');
+    ta.type('/play blast\r');
+    await until(() => tb.vt.text().includes('opened a Blast Yard table'), 4000, 'invite');
     tb.type('/play\r');
-    await until(() => ta.vt.text().includes('PLAYERS 2/6'), 4000, 'seated');
+    await until(() => ta.vt.text().includes('PLAYERS 2/8'), 4000, 'seated');
     ta.type(KEY.enter);
     await until(() => !!ub.games.client?.frame, 4000, 'playing');
     const c = ub.games.client!;
@@ -68,15 +68,15 @@ test('a hostile host cannot crash or freeze a player with malformed frames', asy
       ub.games.emit('change');
     };
     const good = c.frame as Record<string, unknown>;
-    forge({ ...good, log: [42, null, { x: 1 }] }); // non-string log lines
+    forge({ ...good, p: [42, null, { x: 1 }, [0, 1e9, -5, 1]], b: [[1e9, -1e9, 'x', 99]] }); // junk players and bombs
     await wait(80);
-    forge({ ...good, seats: [[0, 1e9, -5, 0]], me: ['xx'], top: 'zz' }); // nonsense numbers
+    forge({ ...good, w: 1e9, h: -4, g: 'zz', m: { evil: 1 } }); // nonsense sizes and types
     await wait(80);
     forge({ bogus: true }); // not a view at all
     await wait(80);
     assert.ok(tb.vt.altActive, 'still in the game screen, process alive');
     forge(good);
-    await until(() => tb.vt.text().includes('CRAZY EIGHTS'), 2000, 'recovers on the next good frame');
+    await until(() => tb.vt.text().includes('BLAST YARD'), 2000, 'recovers on the next good frame');
   } finally {
     done();
   }
@@ -102,7 +102,7 @@ function startLogic(id: string, n: number, bots: boolean, settings: Settings = {
 }
 
 test('when everyone else leaves, the last player wins and the match ends', () => {
-  for (const id of ['blast', 'snake', 'paddle', 'eights']) {
+  for (const id of ['blast', 'snake', 'paddle']) {
     const logic = startLogic(id, 2, false);
     for (let i = 0; i < 80; i++) logic.tick(); // past the countdown
     logic.drop(1);
@@ -129,20 +129,6 @@ test('a latecomer gets a seat in a party game even after someone left', () => {
   assert.equal(last.spec, false, 'eve plays, she is not stuck watching');
   assert.notEqual(last.you, null);
   host.close('done');
-});
-
-test('eights: Esc closes the suit picker and the picker never outlives the turn', () => {
-  const client = gameById('eights')!.client();
-  const ctx = { me: 0, players: [{ slot: 0, nick: 'a', bot: false }, { slot: 1, nick: 'b', bot: false }], nick: () => 'x', color: true, now: 0 };
-  const frame = { me: ['8h', '3c'], ok: [0], top: '3s', suit: 's', turn: 0, dir: 1, pend: 0, drew: 0, pile: 30, seats: [[0, 2, 0, 0], [1, 7, 0, 0]], t: 20, ph: 'play', hand: 1, H: 3, log: [], msg: '', act: 1 };
-  const k = (name: string) => ({ name, ch: '', ctrl: false, meta: false, shift: false });
-  assert.equal(client.key(k('enter'), frame, ctx), null, 'Enter on an eight opens the picker');
-  assert.match(client.help(frame, ctx), /suit/);
-  assert.equal(client.key(k('escape'), frame, ctx), null, 'Esc is handled by the picker');
-  assert.doesNotMatch(client.help(frame, ctx), /suit/);
-  client.key(k('enter'), frame, ctx);
-  client.draw(new Canvas(92, 24), { ...frame, turn: 1 }, ctx); // turn passed (e.g. timed out)
-  assert.doesNotMatch(client.help(frame, ctx), /suit/, 'picker dropped once it is not our move');
 });
 
 test('leaving a room forgets its tables; joining a vanished table fails fast', async () => {

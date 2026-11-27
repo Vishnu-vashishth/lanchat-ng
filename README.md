@@ -120,7 +120,7 @@ else to install.
 
 ```
 /games              open the arcade: pick a game to host, or join an open table
-/play snake         host a table in the room you're in (snake, blast, paddle, doodle, eights)
+/play snake         host a table in the room you're in (snake, blast, paddle, doodle)
 /play               join the open table in this room
 ```
 
@@ -135,7 +135,6 @@ rematch.
 | **Blast Yard** | 2–8, bots | A bomb-maze battle: blow open crates for power-ups (more bombs, bigger blasts, speed, a shield), catch rivals in cross-shaped blasts, set off chain reactions. Last one standing takes the round; blocks start falling if it drags on. |
 | **Paddle Panic** | 2–4, bots | Every player guards one wall of the court. Miss and you lose a life; lose them all and your wall turns solid. Angle shots off your paddle's edge, grab orbs for a giant paddle or an extra ball, survive as more balls join. |
 | **Doodle Guess** | 2–12 | One player draws a secret word on a shared half-block canvas (colors, brush sizes, fill, undo) while everyone else races to type the answer. Faster guesses score more; near misses get a private nudge. People who walk up mid-game are dealt straight in. The host can turn on **18+ words** (explicit, including Hinglish ones; off by default): *Mixed in* makes one of the three choices each turn an 18+ word, *Only 18+* uses nothing else. Guesses forgive plurals and common spellings. |
-| **Crazy Eights** | 2–6, bots | The classic shedding card game with real-looking cards. Eights are wild; optional action cards (2 = draw two, J = skip, A = reverse). Nobody ever receives anyone else's hand. |
 
 Controls are on screen everywhere: arrow keys or WASD to move, Space for the
 main action. **The chat keeps going while you play.** Room messages scroll in
@@ -143,9 +142,9 @@ the side panel and **T** opens a chat line. **Esc** leaves a table, and
 Ctrl+X / F2 still blanks the screen instantly.
 
 How it works: the player who opens a table runs the match on their machine
-and sends each player only what that seat may see. A card game never sends
-your hand to anyone else, and in Doodle Guess only the artist and the people
-who solved it ever receive the word. Players send key presses. The board sizes
+and sends each player only what that seat may see: in Doodle Guess only the
+artist and the people who solved it ever receive the word. Players send key
+presses. The board sizes
 itself to the smallest terminal at the table; 80×24 works, bigger looks
 better. You need a terminal with ANSI support: Windows Terminal, macOS
 Terminal or iTerm2, or any Linux terminal.

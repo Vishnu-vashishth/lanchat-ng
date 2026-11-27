@@ -32,7 +32,7 @@ ta.type('/games\r');
 await until(() => ta.vt.text().includes('START A NEW GAME'));
 ta.type(KEY.down); await wait(60);
 shot('arcade');
-const ticks: Record<string, number> = { snake: 5200, blast: 6000, paddle: 5000, doodle: 1500, eights: 1500 };
+const ticks: Record<string, number> = { snake: 5200, blast: 6000, paddle: 5000, doodle: 1500 };
 for (const g of GAMES) {
   // host from the arcade: Esc to chat, then /play <id>
   ta.type(KEY.esc); await wait(650);
@@ -45,9 +45,8 @@ for (const g of GAMES) {
   if (g.bots) { ta.type('b'); await wait(80); }
   if (g.id === 'snake') { await wait(100); shot('lobby'); }
   ta.type(KEY.enter);
-  await wait(ticks[g.id]!);
+  await wait(ticks[g.id] ?? 1500);
   if (g.id === 'doodle') { tb.type('sun\r'); ta.type(KEY.enter); await wait(300); ta.type(' '); for (let i = 0; i < 12; i++) ta.type(KEY.right); for (let i = 0; i < 6; i++) ta.type(KEY.down); await wait(300); tb.type('pizza\r'); await wait(200); }
-  if (g.id === 'eights') { ta.type(KEY.right); tb.type(KEY.right); await wait(200); }
   shot(`${g.id}-alice`); shot(`${g.id}-bob`, tb);
   // bob leaves, alice closes
   tb.type(KEY.esc); await wait(650); tb.type('y'); await wait(100); tb.type(KEY.esc); await wait(650);

@@ -10,8 +10,9 @@ import { GameHub } from '../src/games/hub.js';
 import { until } from './vt.js';
 
 // Tables over the real encrypted mesh, without any UI: invites only reach the
-// room, every seat gets only its own cards, latecomers watch, a vanished
-// player is dropped, and closing the table reaches everyone.
+// room, a secret only reaches the seat it belongs to, a latecomer is dealt
+// into a party game, a vanished player is dropped, and closing the table
+// reaches everyone.
 
 function makeNode(nick: string): ChatNode {
   const dir = join(tmpdir(), `lcng-net-${nick}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -29,7 +30,7 @@ function makeNode(nick: string): ChatNode {
 
 const size = { cols: 120, rows: 36 };
 
-test('a card table over the mesh: private hands, spectators, drop-outs, closing', async () => {
+test('a party table over the mesh: private secrets, latecomers, drop-outs, closing', async () => {
   const nodes = ['alice', 'bob', 'carol', 'dave', 'eve'].map(makeNode);
   const [alice, bob, carol, dave, eve] = nodes as [ChatNode, ChatNode, ChatNode, ChatNode, ChatNode];
   for (const n of nodes) await n.start();
@@ -44,7 +45,7 @@ test('a card table over the mesh: private hands, spectators, drop-outs, closing'
     await until(() => nodes.every((n) => n.listPeers().length === 4), 6000, 'full mesh');
     await until(() => alice.listPeers().every((p) => p.nick !== '(unknown)'), 4000, 'hellos');
 
-    const host = hub(alice).host('eights', 'lobby', size);
+    const host = hub(alice).host('doodle', 'lobby', size);
     assert.ok(host);
     const gid = host.gid;
     await until(() => [bob, carol, dave].every((n) => hub(n).ads.has(gid)), 4000, 'invites');
@@ -57,26 +58,21 @@ test('a card table over the mesh: private hands, spectators, drop-outs, closing'
     assert.ok(hub(alice).hosted!.start());
     await until(() => !!bc.frame && !!cc.frame, 4000, 'first frames');
 
-    // Each player holds exactly their own hand, and no one else's card codes.
-    const game = (hub(alice).hosted as unknown as { logic: { seats: { slot: number; hand: string[] }[] } }).logic;
-    const hands = new Map(game.seats.map((s) => [s.slot, s.hand]));
-    for (const c of [bc, cc]) {
-      const f = c.frame as { me: string[] };
-      const me = c.table!.you!;
-      assert.deepEqual(f.me, hands.get(me));
-      const blob = JSON.stringify(f);
-      for (const [slot, hand] of hands) if (slot !== me) for (const card of hand) assert.ok(!blob.includes(`"${card}"`), `seat ${me} saw ${card}`);
-    }
+    // Only the artist is offered the secret words; nobody else's frame holds them.
+    const game = (hub(alice).hosted as unknown as { logic: { drawer: number; opts: string[] } }).logic;
+    assert.equal(game.opts.length, 3);
+    const sees = (frame: unknown) => game.opts.filter((w) => JSON.stringify(frame).includes(`"${w}"`)).length;
+    for (const c of [bc, cc]) assert.equal(sees(c.frame), c.table!.you === game.drawer ? 3 : 0, `seat ${c.table!.you}`);
 
-    // Dave walks up mid-game: he watches, with no hand.
+    // Dave walks up mid-game: a party game deals him in, still without the secret.
     const dc = hub(dave).join(gid, size)!;
-    await until(() => !!dc.table && !!dc.frame, 4000, 'spectator frames');
-    assert.equal(dc.table!.spec, true);
-    assert.deepEqual((dc.frame as { me: string[] }).me, []);
+    await until(() => !!dc.table && !!dc.frame, 4000, 'latecomer frames');
+    assert.equal(dc.table!.spec, false);
+    assert.equal(sees(dc.frame), 0);
 
     // Carol's machine drops off the network: the table goes on without her.
     carol.stop();
-    await until(() => hub(alice).hosted!.playerCount === 2, 6000, 'carol dropped');
+    await until(() => hub(alice).hosted!.playerCount === 3, 6000, 'carol dropped');
     assert.equal(hub(alice).hosted!.phase, 'playing');
 
     // Inputs from someone who is not seated are ignored; the host closes the table.

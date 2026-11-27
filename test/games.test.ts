@@ -69,7 +69,7 @@ test('game messages are validated before use', () => {
 });
 
 test('every game has a playable definition and is findable by name', () => {
-  assert.ok(GAMES.length >= 5);
+  assert.ok(GAMES.length >= 4);
   for (const g of GAMES) {
     assert.ok(g.min >= 1 && g.max >= g.min, g.id);
     assert.equal(findGame(g.id), g);
@@ -265,44 +265,4 @@ test('doodle: only the artist sees the word; guesses score; near-misses stay pri
   logic.input(g2, { a: 'guess', t: `it is ${word}` });
   const stillGuessing = logic.view(g1) as { log: [number, string, number][] };
   assert.ok(!stillGuessing.log.some((e) => e[1].includes(word)), 'no leaks to people still guessing');
-});
-
-test('eights: you only ever see your own hand, and the rules hold', () => {
-  const { logic } = start('eights', humans(3), { actions: 'on' });
-  type V = { me: string[]; ok: number[]; turn: number; top: string; suit: string; pend: number };
-  const g = inner<{ seats: { hand: string[] }[]; pending: number; suit: string; discard: string[] }>(logic);
-  for (const slot of [0, 1, 2]) {
-    const v = logic.view(slot) as V;
-    assert.deepEqual(v.me, g.seats[slot]!.hand, 'own hand');
-    const blob = JSON.stringify(v);
-    for (const other of [0, 1, 2].filter((x) => x !== slot)) {
-      for (const card of g.seats[other]!.hand) if (!g.seats[slot]!.hand.includes(card) && card !== v.top) assert.ok(!blob.includes(`"${card}"`), `seat ${slot} must not see ${card}`);
-    }
-  }
-  const v = logic.view(0) as V;
-  const mover = v.turn;
-  const notMover = [0, 1, 2].find((x) => x !== mover)!;
-  const before = g.seats[notMover]!.hand.length;
-  logic.input(notMover, { a: 'draw' });
-  assert.equal(g.seats[notMover]!.hand.length, before, 'out-of-turn input is ignored');
-  // An eight needs a suit; with one it is always playable.
-  g.seats[mover]!.hand.push('8h');
-  logic.input(mover, { a: 'play', c: '8h' });
-  assert.ok(g.seats[mover]!.hand.includes('8h'), 'eight without a suit is refused');
-  logic.input(mover, { a: 'play', c: '8h', s: 'c' });
-  assert.ok(!g.seats[mover]!.hand.includes('8h'));
-  assert.equal(g.suit, 'c');
-  // A two stacks a draw penalty on the next player.
-  const next = (logic.view(0) as V).turn;
-  g.suit = 'd';
-  g.seats[next]!.hand.push('2d');
-  logic.input(next, { a: 'play', c: '2d' });
-  assert.equal(g.pending, 2);
-  const victim = (logic.view(0) as V).turn;
-  const vb = g.seats[victim]!.hand.filter((c) => c[0] !== '2');
-  g.seats[victim]!.hand = vb;
-  const n0 = vb.length;
-  logic.input(victim, { a: 'draw' });
-  assert.equal(g.seats[victim]!.hand.length, n0 + 2, 'took the two');
-  assert.equal(g.pending, 0);
 });
