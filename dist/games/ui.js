@@ -483,20 +483,24 @@ export class GameScreen {
         const listW = twoCol ? leftW : W - 4;
         const L = s.region(2, top, listW, bottom - top);
         let y = 0;
-        L.text(0, y++, 'OPEN TABLES', C.bwhite, -1, BOLD);
         const tables = list.filter((e) => e.kind === 'table');
-        if (!tables.length)
-            L.text(2, y++, `none in your rooms yet — host one below`, C.gray);
-        list.forEach((e, i) => {
-            if (e.kind !== 'table')
-                return;
-            const ad = e.ad;
-            const on = i === this.sel;
-            const label = `${ad.title} · ${clean(ad.host, 16)}`;
-            const right = `${ad.n}/${ad.max} ${ad.phase === 'lobby' ? 'open' : ad.phase === 'playing' ? 'playing' : 'results'}`;
-            this.listRow(L, y++, listW, label, right, on, ad.phase === 'lobby' ? C.bgreen : C.byellow);
-        });
-        y++;
+        // A small screen with nothing open skips the empty "open tables" section,
+        // so the whole game list and its description still fit.
+        if (twoCol || tables.length) {
+            L.text(0, y++, 'OPEN TABLES', C.bwhite, -1, BOLD);
+            if (!tables.length)
+                L.text(2, y++, `none in your rooms yet — host one below`, C.gray);
+            list.forEach((e, i) => {
+                if (e.kind !== 'table')
+                    return;
+                const ad = e.ad;
+                const on = i === this.sel;
+                const label = `${ad.title} · ${clean(ad.host, 16)}`;
+                const right = `${ad.n}/${ad.max} ${ad.phase === 'lobby' ? 'open' : ad.phase === 'playing' ? 'playing' : 'results'}`;
+                this.listRow(L, y++, listW, label, right, on, ad.phase === 'lobby' ? C.bgreen : C.byellow);
+            });
+            y++;
+        }
         L.text(0, y++, 'START A NEW GAME', C.bwhite, -1, BOLD);
         list.forEach((e, i) => {
             if (e.kind !== 'game')
@@ -524,6 +528,8 @@ export class GameScreen {
         }
         if (chosen && dh >= 6)
             this.drawDetail(s.region(dx, dy, dw, dh), chosen, room);
+        else if (chosen && dh >= 2)
+            this.drawBrief(s.region(dx, dy, dw, dh), chosen, room);
         // recent chat under the list, if there is room
         if (twoCol) {
             const chatTop = y + 2;
@@ -543,6 +549,17 @@ export class GameScreen {
         const rw = cells(right);
         s.text(2, y, fit(label, w - rw - 4), on ? C.bwhite : -1, on ? C.black : -1, on ? BOLD : 0);
         s.text(w - rw, y, right, on ? accent : C.gray, on ? C.black : -1, on && this.env.color ? 0 : on ? REVERSE : 0);
+    }
+    /** Two lines about the highlighted entry, when the screen has no room for the panel. */
+    drawBrief(s, e, room) {
+        const def = e.kind === 'game' ? e.def : GAMES.find((g) => g.id === e.ad.kind);
+        if (!def) {
+            s.text(0, 0, fit('A game your version does not know: /selfupdate to join it.', s.w), C.byellow);
+            return;
+        }
+        s.text(0, 0, fit(`${def.title}: ${def.tag}`, s.w), def.accent, -1, BOLD);
+        const action = e.kind === 'table' ? `Enter  join ${clean(e.ad.host, 16)}'s table` : `Enter  open a table in #${room}`;
+        s.text(0, s.h - 1, fit(action, s.w), C.bgreen, -1, BOLD);
     }
     drawDetail(s, e, room) {
         const def = e.kind === 'game' ? e.def : GAMES.find((g) => g.id === e.ad.kind);
