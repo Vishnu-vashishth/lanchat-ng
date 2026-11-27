@@ -5,7 +5,7 @@ import { TermRenderer } from '../src/games/term/renderer.js';
 import { isGameMsg, readTable } from '../src/games/proto.js';
 import { makeRng } from '../src/games/rng.js';
 import { GAMES, findGame, gameById } from '../src/games/registry.js';
-import { ADULT_EASY, ADULT_HARD, ADULT_MEDIUM, EASY, HARD, MEDIUM, SPELLINGS, accepts, isClose, words } from '../src/games/words.js';
+import { ADULT_EASY, ADULT_HARD, ADULT_MEDIUM, DESI_EASY, DESI_HARD, DESI_MEDIUM, EASY, HARD, MEDIUM, SPELLINGS, accepts, isClose, words } from '../src/games/words.js';
 import type { GameDef, GameLogic, Player, Settings } from '../src/games/types.js';
 
 // Rules and safety checks for the arcade, below the network layer.
@@ -175,9 +175,11 @@ test('doodle: 18+ words appear only when the host turns them on', () => {
   const only = picks('only');
   assert.ok(only.turns.flat().every((w) => adult.has(w)), 'only 18+: nothing else');
   // Every word must be letters and spaces, or hints and guess matching break.
-  for (const list of [EASY, MEDIUM, HARD, ADULT_EASY, ADULT_MEDIUM, ADULT_HARD]) for (const w of words(list)) assert.match(w, /^[a-z]+( [a-z]+)*$/, w);
+  const lists = [EASY, MEDIUM, HARD, DESI_EASY, DESI_MEDIUM, DESI_HARD, ADULT_EASY, ADULT_MEDIUM, ADULT_HARD];
+  for (const list of lists) for (const w of words(list)) assert.match(w, /^[a-z]+( [a-z]+)*$/, w);
   // Every extra spelling belongs to a real word (catches typos in the table).
-  for (const w of Object.keys(SPELLINGS)) assert.ok(adult.has(w), `spelling for unknown word "${w}"`);
+  const every = new Set(lists.flatMap((l) => words(l)));
+  for (const w of Object.keys(SPELLINGS)) assert.ok(every.has(w), `spelling for unknown word "${w}"`);
 });
 
 test('doodle: guesses forgive plurals, spacing and common spellings', () => {
