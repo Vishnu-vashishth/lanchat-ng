@@ -233,6 +233,66 @@ test('paddle: a ball past an open goal costs a life; a paddle sends it back', ()
   assert.ok(g.balls[0]!.vx > 0, 'ball bounced back');
 });
 
+test('paddle: a tap nudges smoothly, holding glides at full speed, letting go brakes', () => {
+  assert.equal(gameById('paddle')!.settings.find((s) => s.key === 'pace')!.choices[0]!.v, 'fast', 'fast is the default pace');
+  const { logic } = start('paddle', humans(2));
+  type Side = { pos: number; vel: number };
+  const g = inner<{ sides: Side[]; balls: unknown[]; phase: string }>(logic);
+  g.phase = 'play';
+  g.balls = [];
+  const L = g.sides[0]!;
+  // Press `presses` times, one per tick (a held key's auto-repeat), then let go.
+  const run = (dir: number, presses: number, ticks: number): number[] => {
+    const at = [L.pos];
+    for (let i = 0; i < ticks; i++) {
+      if (i < presses) logic.input(0, { m: dir });
+      logic.tick();
+      at.push(L.pos);
+    }
+    return at;
+  };
+  const steps = (at: number[]) => at.slice(1).map((p, i) => p - at[i]!);
+
+  L.pos = 6;
+  const tap = run(1, 1, 10);
+  const moved = tap.at(-1)! - tap[0]!;
+  assert.ok(moved > 1 && moved < 3.5, `a tap moves about a row (moved ${moved.toFixed(2)} units)`);
+  assert.ok(steps(tap).every((d) => d >= 0 && d < 1), 'in small steps, no jump');
+  assert.equal(L.vel, 0, 'then rests');
+
+  L.pos = 6;
+  const hold = run(1, 10, 18);
+  const d = steps(hold);
+  assert.ok(Math.max(...d) > 1.85, 'holding reaches full speed');
+  assert.ok(d.slice(0, 10).every((x, i) => i === 0 || x >= d[i - 1]! - 1e-9), 'and never stutters while held');
+  const after = hold.at(-1)! - hold[10]!;
+  assert.ok(after < 4, `stops soon after the key is let go (coasted ${after.toFixed(2)} units)`);
+  assert.equal(L.vel, 0);
+
+  run(1, 4, 4);
+  run(-1, 1, 1);
+  assert.ok(L.vel < 0, 'the other key turns it around at once');
+});
+
+test('paddle: swinging the paddle as you hit curves the return; edge hits are faster', () => {
+  const { logic } = start('paddle', humans(2));
+  type Side = { vel: number };
+  type Ball = { x: number; y: number; vx: number; vy: number; speed: number; last: number; wait: number };
+  const g = inner<{ sides: Side[]; hit(b: Ball, sd: Side, offset: number): void }>(logic);
+  const L = g.sides[0]!;
+  const ball = (): Ball => ({ x: 2, y: 20, vx: -1, vy: 0, speed: 1, last: -1, wait: 0 });
+  const hitWith = (vel: number, offset = 0) => {
+    const b = ball();
+    L.vel = vel;
+    g.hit(b, L, offset);
+    return b;
+  };
+  const still = hitWith(0);
+  assert.ok(Math.abs(still.vy) < 1e-9 && still.vx > 0, 'a still paddle sends a center hit straight back');
+  assert.ok(hitWith(1.9).vy > 0.3 && hitWith(-1.9).vy < -0.3, 'moving down curves it down, moving up curves it up');
+  assert.ok(hitWith(0, 1).speed > still.speed, 'an edge hit comes off faster');
+});
+
 test('doodle: only the artist sees the word; guesses score; near-misses stay private', () => {
   const { logic } = start('doodle', humans(3), { hints: 'off' });
   const v0 = logic.view(0) as { dr: number; o: string[] };
