@@ -120,7 +120,7 @@ else to install.
 
 ```
 /games              open the arcade: pick a game to host, or join an open table
-/play snake         host a table in the room you're in (snake, blast, paddle, doodle)
+/play snake         host a table in the room you're in (any name from the tables below)
 /play               join the open table in this room
 ```
 
@@ -129,12 +129,22 @@ table's lobby, where the host picks the settings and can add bots, then
 presses Enter to start. When a match ends, the host can go straight into a
 rematch.
 
-| Game | Players | What it is |
-|---|---|---|
-| **Snake Arena** | 1–8, bots | Everyone steers a snake in one arena. Eat to grow, make others crash into you, outlast everyone. Crashed snakes burst into food. Ghost and turbo pickups; *Survival* rounds where the walls close in, or a timed *Frenzy* with respawns. Arenas include caves and braided labyrinths generated per round. |
-| **Blast Yard** | 2–8, bots | A bomb-maze battle: blow open crates for power-ups (more bombs, bigger blasts, speed, a shield), catch rivals in cross-shaped blasts, set off chain reactions. Last one standing takes the round; blocks start falling if it drags on. |
-| **Paddle Panic** | 2–4, bots | Every player guards one wall of the court. Miss and you lose a life; lose them all and your wall turns solid. Angle shots off your paddle's edge, grab orbs for a giant paddle or an extra ball, survive as more balls join. |
-| **Doodle Guess** | 2–12 | One player draws a secret word on a shared half-block canvas (colors, brush sizes, fill, undo) while everyone else races to type the answer. Faster guesses score more; near misses get a private nudge. People who walk up mid-game are dealt straight in. The host can turn on **18+ words** (explicit, including Hinglish ones; off by default): *Mixed in* makes one of the three choices each turn an 18+ word, *Only 18+* uses nothing else. Guesses forgive plurals and common spellings. |
+**Action**
+
+| Game | `/play` | Players | What it is |
+|---|---|---|---|
+| **Snake Arena** | `snake` | 1–8, bots | Everyone steers a snake in one arena. Eat to grow, make others crash into you, outlast everyone. Crashed snakes burst into food. Ghost and turbo pickups; *Survival* rounds where the walls close in, or a timed *Frenzy* with respawns. Arenas include caves and braided labyrinths generated per round. |
+| **Blast Yard** | `blast` | 2–8, bots | A bomb-maze battle: blow open crates for power-ups (more bombs, bigger blasts, speed, a shield), catch rivals in cross-shaped blasts, set off chain reactions. Last one standing takes the round; blocks start falling if it drags on. Starting corners are dealt at random each round. |
+| **Paddle Panic** | `paddle` | 2–4, bots | Every player guards one wall of the court. Miss and you lose a life; lose them all and your wall turns solid. Hold a key and your paddle glides; swing it as you hit to curve the ball, catch it on the edge for a faster return, grab orbs for a giant paddle or an extra ball. Fast by default, with an *Insane* pace for the brave. |
+| **Tank Hill** | `tanks` | 2–8, bots | Turn-based artillery on hills you can blow apart. Set angle and power, read the wind, choose a shell (heavy, triple, dirt bomb, roller) and knock your rivals off the hill. Rising water ends any round that drags on. |
+
+**Party**
+
+| Game | `/play` | Players | What it is |
+|---|---|---|---|
+| **Doodle Guess** | `doodle` | 2–12 | One player draws a secret word on a shared half-block canvas while everyone else races to type it. The brush speeds up when held, with colors, sizes, fill, undo and straight line, box and ring tools. Everyday or **Desi** words, an optional opening round where everyone secretly adds **their own words**, a reroll once a turn, and optional **18+ words** (explicit, with Hinglish ones; off by default). Guesses forgive plurals and common spellings. People who walk up mid-game are dealt straight in. |
+| **Doodle Chain** | `chain` | 3–12 | Telephone with drawings: everyone writes a prompt, the next person draws it, the next describes the drawing, the next draws that description, and so on. Then the showcase plays every chain from start to finish so the whole table can watch it go wrong. Everyday, Desi and 18+ prompt packs. |
+| **Imposter** | `imposter` | 3–10 | Everyone gets the same secret word except one player, who gets a similar one and doesn't know it. Give one short clue each, talk it over, vote out the imposter. Or switch modes: the imposter knows, has to bluff, and gets one guess at the word to steal the round. Everyday, Desi and 18+ word packs. |
 
 Controls are on screen everywhere: arrow keys or WASD to move, Space for the
 main action. **The chat keeps going while you play.** Room messages scroll in
@@ -143,9 +153,9 @@ Ctrl+X / F2 still blanks the screen instantly.
 
 How it works: the player who opens a table runs the match on their machine
 and sends each player only what that seat may see: in Doodle Guess only the
-artist and the people who solved it ever receive the word. Players send key
-presses. The board sizes
-itself to the smallest terminal at the table; 80×24 works, bigger looks
+artist and the people who solved it ever receive the word, and in Imposter
+nobody's word or vote leaves the host before the reveal. Players send key
+presses. The board sizes itself to the smallest terminal at the table; 80×24 works, bigger looks
 better. You need a terminal with ANSI support: Windows Terminal, macOS
 Terminal or iTerm2, or any Linux terminal.
 
