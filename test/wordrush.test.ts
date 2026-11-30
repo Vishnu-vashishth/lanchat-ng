@@ -148,6 +148,31 @@ test('wordrush: the dictionary turns away non-words in English only, and repeats
   assert.deepEqual(client.key(key('enter'), view(on.logic, 1), ctx), { a: 'g', w: 'crane' });
 });
 
+test('wordrush: an opener locked in during the countdown goes in at GO, for everyone at once', () => {
+  const { logic, g } = start(3, {}, 17);
+  assert.equal(g.phase, 'count');
+  g.word = 'crane';
+  guess(logic, 0, 'qzxjk');
+  assert.deepEqual(view(logic, 0).rj, [1, 'QZXJK is not in the word list'], 'checked when it is locked in');
+  guess(logic, 0, 'crane');
+  guess(logic, 0, 'ghost'); // a second one is ignored
+  guess(logic, 1, 'slate');
+  assert.equal(view(logic, 0).op, 'crane');
+  assert.equal(view(logic, 1).op, 'slate');
+  for (const s of [2, null]) assert.ok(!/crane|slate/.test(JSON.stringify(view(logic, s))), 'nobody else sees a locked opener');
+  assert.ok(g.seats.every((p) => p.rows.length === 0), 'nothing is played before GO');
+  assert.equal(logic.addPlayer!({ slot: 3, nick: 'just in time', bot: false }), true);
+  guess(logic, 3, 'pride');
+  until(logic, () => g.phase === 'play');
+  assert.deepEqual(seat(g, 0).rows.map((r) => r.w), ['crane']);
+  assert.deepEqual(seat(g, 1).rows.map((r) => r.w), ['slate']);
+  assert.deepEqual(seat(g, 3).rows.map((r) => r.w), ['pride'], 'a countdown arrival can lock one in too');
+  assert.equal(seat(g, 2).rows.length, 0);
+  assert.ok(seat(g, 0).solved, 'a lucky opener cracks it at GO');
+  assert.equal(seat(g, 0).score, solvePoints(1, 0, 120 * SEC, true));
+  assert.equal(view(logic, 0).op, undefined, 'the lock is gone once it is played');
+});
+
 test('wordrush: a scripted match runs every phase to the end and ranks everyone', () => {
   const { logic, g, feed } = start(3, { rounds: 3, time: 90 }, 6);
   assert.equal(view(logic, 0).ph, 'count');
@@ -336,6 +361,11 @@ test('wordrush: latecomers play from the next round; leaving down to one ends th
   assert.equal(st[0]!.slot, 2, 'the one who stayed ranks first');
   assert.ok(st.slice(1).every((s) => /left/.test(s.detail ?? '')));
   assert.doesNotThrow(() => logic.tick());
+  // Gone before the first round was over: no made-up results.
+  const short = start(2, {}, 18);
+  short.logic.drop(1);
+  assert.ok(short.logic.done);
+  assert.deepEqual(short.logic.summary!(), ['the match ended before the first round was over']);
   // Never more than twelve.
   const full = start(12, {}, 11);
   assert.equal(full.logic.addPlayer!({ slot: 12, nick: 'thirteenth', bot: false }), false);
@@ -406,17 +436,20 @@ test('wordrush: the keys — letters into your row, Enter to guess, chat and lea
   const client = wordrushGame.client();
   const ctx = ctxFor(players, 0);
   const f = () => view(logic, 0);
-  // In the countdown you can type your opener, but not send it.
+  // In the countdown you type your opener, and Enter locks it in for GO.
   for (const ch of 'trace') assert.equal(client.key(key(ch), f(), ctx), null, 'letters (T too) go into the grid');
-  assert.equal(client.key(key('enter'), f(), ctx), null, 'not yet');
   assert.equal(client.key(key('tab'), f(), ctx), undefined, 'Tab opens the chat');
   assert.equal(client.key(key('escape'), f(), ctx), undefined, 'Esc leaves');
   assert.equal(client.key(key('c', { ctrl: true }), f(), ctx), undefined);
-  until(logic, () => g.phase === 'play');
-  assert.match(client.help(f(), ctx), /Enter guess/);
+  const lock = client.key(key('enter'), f(), ctx);
+  assert.deepEqual(lock, { a: 'g', w: 'trace' }, 'Enter locks the opener in');
+  logic.input(0, lock);
+  assert.equal(view(logic, 0).op, 'trace');
+  assert.equal(client.key(key('enter'), f(), ctx), null, 'one opener only');
   g.word = 'ghost';
-  assert.deepEqual(client.key(key('enter'), f(), ctx), { a: 'g', w: 'trace' }, 'the opener goes on Enter');
-  logic.input(0, { a: 'g', w: 'trace' });
+  until(logic, () => g.phase === 'play');
+  assert.deepEqual(seat(g, 0).rows, [{ w: 'trace', m: '10000' }], 'it is played the moment the round starts');
+  assert.match(client.help(f(), ctx), /Enter guess/);
   client.key(key('x'), f(), ctx);
   client.key(key('y'), f(), ctx);
   assert.equal(client.key(key('backspace'), f(), ctx), null);

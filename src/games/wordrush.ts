@@ -193,6 +193,7 @@ interface Seat {
   solved: boolean;
   failed: boolean;
   solveT: number; // ticks into the round
+  opener: string; // locked in during the countdown, played at GO
   rej: number; // refused guesses, a counter the client watches
   why: string;
   cands: readonly string[]; // bots: likely answers that still fit
@@ -224,6 +225,7 @@ function newSeat(p: Player): Seat {
     solved: false,
     failed: false,
     solveT: -1,
+    opener: '',
     rej: 0,
     why: '',
     cands: [],
@@ -313,6 +315,7 @@ class WordRushGame implements GameLogic {
     p.solved = false;
     p.failed = false;
     p.solveT = -1;
+    p.opener = '';
     p.gain = 0;
     p.cands = p.bot ? this.pack.answers : [];
     p.wide = p.bot ? vocab(this.packId) : [];
@@ -336,6 +339,7 @@ class WordRushGame implements GameLogic {
     for (const p of this.live()) {
       p.played++;
       if (p.bot) this.schedule(p);
+      else if (p.opener) this.guess(p, p.opener); // locked in during the countdown: it goes at GO
     }
   }
 
@@ -371,6 +375,19 @@ class WordRushGame implements GameLogic {
 
   // ---- guesses ----
 
+  private refuse(p: Seat, why: string): void {
+    p.rej++;
+    p.why = why;
+    p.refused++;
+  }
+
+  /** A first guess sent during the countdown: checked now, played the moment the round starts. */
+  private lockOpener(p: Seat, w: string): void {
+    if (!p.playing || p.opener || p.rows.length) return;
+    if (this.dict && !VALID.has(w)) this.refuse(p, `${w.toUpperCase()} is not in the word list`);
+    else p.opener = w;
+  }
+
   private guess(p: Seat, w: string): void {
     if (this.phase !== 'play' || !p.playing || p.out || p.solved || p.failed) return;
     let why = '';
@@ -378,9 +395,7 @@ class WordRushGame implements GameLogic {
     else if (this.dict && !VALID.has(w)) why = `${w.toUpperCase()} is not in the word list`;
     else if (this.hard) why = hardMiss(w, p.rows);
     if (why) {
-      p.rej++;
-      p.why = why;
-      p.refused++;
+      this.refuse(p, why);
       return;
     }
     const m = feedback(w, this.word);
@@ -515,7 +530,8 @@ class WordRushGame implements GameLogic {
     if (o.a !== 'g' || typeof o.w !== 'string' || o.w.length > 16) return;
     const w = norm(o.w).replace(/ /g, '');
     if (!/^[a-z]{5}$/.test(w)) return;
-    this.guess(p, w);
+    if (this.phase === 'count') this.lockOpener(p, w);
+    else this.guess(p, w);
   }
 
   // ---- views ----
@@ -555,6 +571,7 @@ class WordRushGame implements GameLogic {
     if (this.early) view.x = 1;
     const me = slot === null ? undefined : this.seatOf(slot);
     if (me && me.rej) view.rj = [me.rej, me.why];
+    if (me && me.opener && this.phase === 'count') view.op = me.opener;
     return view;
   }
 
@@ -575,6 +592,7 @@ class WordRushGame implements GameLogic {
     const grids = this.history.reduce((n, h) => n + h.of, 0);
     const cracked = this.history.reduce((n, h) => n + h.solved, 0);
     const spent = this.seats.reduce((n, p) => n + p.spent, 0);
+    if (!played) return ['the match ended before the first round was over'];
     const lines = [`${played} round${played === 1 ? '' : 's'} · ${cracked} of ${grids} grids cracked${cracked ? ` · ${(spent / cracked).toFixed(1)} guesses on average` : ''}`];
     const by = (pick: (p: Seat) => number, better: (a: number, b: number) => boolean) => {
       let best: Seat | undefined;
@@ -621,6 +639,7 @@ export interface WordRushView {
   hm: 0 | 1; // hard mode
   ps: WordRushRow[];
   rj?: [number, string]; // your last refused guess: a counter and why
+  op?: string; // your opener, locked in during the countdown
   w?: string; // the word, once the round is over
   x?: 1; // the match ended early: too few players left
 }
@@ -655,6 +674,7 @@ function readView(f: unknown): WordRushView | null {
   };
   if (Array.isArray(o.rj)) view.rj = [int(o.rj[0], 0, 1e9, 0), clean(str(o.rj[1], 60), 60)];
   if (typeof o.w === 'string' && /^[a-z]{5}$/.test(o.w)) view.w = o.w;
+  if (typeof o.op === 'string' && /^[a-z]{5}$/.test(o.op)) view.op = o.op;
   if (o.x === 1) view.x = 1;
   return view;
 }
@@ -894,6 +914,7 @@ class WordRushClient implements GameClient {
     if (n > this.seen) {
       this.flipRow = n - 1;
       this.flipAt = ctx.now;
+      this.note = ''; // a guess went in: the last complaint is old news
     }
     if (this.pend && n > this.pendRows) this.pend = '';
     this.seen = n;
@@ -908,7 +929,8 @@ class WordRushClient implements GameClient {
       this.shake(v.rj?.[1] || 'not allowed', ctx.now);
     }
     // The host never answered (a lost message): give the word back to send again.
-    if (this.pend && Math.abs(ctx.now - this.pendAt) > 2500) {
+    // A locked-in opener waits for GO, so only a guess sent during play times out.
+    if (this.pend && v.ph === 'play' && Math.abs(ctx.now - this.pendAt) > 2500) {
       this.buf = this.pend;
       this.pend = '';
     }
@@ -943,9 +965,10 @@ class WordRushClient implements GameClient {
     return undefined;
   }
 
+  /** Enter: check the word here (instant feedback), then send it. In the countdown it locks in the opener. */
   private send(v: WordRushView, me: WordRushRow, ctx: ViewCtx): unknown {
-    if (v.ph !== 'play') {
-      this.shake('wait for it…', ctx.now);
+    if (v.ph === 'count' && (this.pend || v.op)) {
+      this.shake('your opener is locked in — wait for GO', ctx.now);
       return null;
     }
     if (this.pend) return null;
@@ -1026,15 +1049,16 @@ class WordRushClient implements GameClient {
     if (me.f & F_WAIT) return "you're in from the next round";
     if (me.f & F_SOLVED) return 'cracked it! watch the others finish';
     if (me.f & F_FAILED) return 'out of guesses — the word comes at the reveal';
-    if (v.ph === 'count') return 'get ready — type your first word';
+    if (v.ph === 'count') return 'type your opener · Enter locks it in for GO';
     return 'type a word · Enter guess · Backspace delete · Tab chat';
   }
 
+  /** The words in play, for the screen's title bar (the board shows the round and the clock). */
   status(frame: unknown, _ctx: ViewCtx): string {
     const v = readView(frame);
     if (!v) return '';
-    const what = v.ph === 'count' ? 'get ready' : v.ph === 'play' ? `${mmss(v.t)} left` : v.ph === 'reveal' ? 'reveal' : 'over';
-    return `round ${v.r}/${v.R} · ${what}${v.pk === 'english' ? '' : ` · ${PACKS[v.pk].label}`}${v.hm ? ' · hard' : ''}`;
+    const words = v.pk === 'english' ? (v.d ? 'English words' : 'English, any letters') : v.pk === 'hinglish' ? 'Hinglish words' : '18+ words';
+    return `${words}${v.hm ? ' · hard mode' : ''}`;
   }
 
   scoreboard(frame: unknown, ctx: ViewCtx): SideLine[] {
@@ -1087,10 +1111,8 @@ class WordRushClient implements GameClient {
   private header(s: Surface, v: WordRushView, ctx: ViewCtx, blink: boolean): void {
     const shown = v.ph === 'reveal' || v.ph === 'over';
     const label = v.ph === 'over' ? ' MATCH OVER ' : v.ph === 'count' ? ` ROUND ${v.r} · GET READY ` : ` ROUND ${v.r} OF ${v.R} `;
-    let x = s.text(0, 0, label, C.black, v.ph === 'count' ? C.byellow : ACCENT, BOLD);
-    const tags = [v.pk === 'adult' ? '18+' : PACKS[v.pk].label, v.hm ? 'hard mode' : '', v.pk === 'english' && !v.d ? 'any letters' : ''].filter(Boolean).join(' · ');
-    x += 1;
-    if (s.w >= 64) x += s.text(x, 0, tags, v.pk === 'adult' ? C.bred : C.gray, -1, v.pk === 'adult' ? BOLD : 0) + 2;
+    let x = s.text(0, 0, label, C.black, v.ph === 'count' ? C.byellow : ACCENT, BOLD) + 1;
+    if (v.pk === 'adult') x += s.text(x, 0, ' 18+ ', C.bwhite, C.red, BOLD) + 1;
     // the clock, right-aligned
     let right = s.w;
     if (v.ph === 'play') {
@@ -1132,9 +1154,10 @@ class WordRushClient implements GameClient {
     const rows = this.rowsOf(me);
     const now = ctx.now;
     const guessing = this.guessing(v, me);
-    // grid rows: checked guesses, the one waiting on the host, the one being typed
+    // grid rows: checked guesses, the one waiting on the host (or for GO), the one being typed
     const tiles: TileRow[] = rows.map((r) => ({ w: r.w, m: r.m, cur: false }));
-    if (this.pend && tiles.length < ROWS) tiles.push({ w: this.pend, m: null, cur: false });
+    const waiting = this.pend || (v.ph === 'count' ? (v.op ?? '') : '');
+    if (waiting && tiles.length < ROWS) tiles.push({ w: waiting, m: null, cur: false });
     if (guessing && tiles.length < ROWS) tiles.push({ w: this.buf, m: null, cur: true });
     const gx = x0 + ((P.lw - P.g.w) >> 1);
     const gy = y0 + P.gap;
@@ -1151,7 +1174,7 @@ class WordRushClient implements GameClient {
           continue;
         }
         const ch = t.w[i] ?? '';
-        let st = t.m === null ? (ch ? 3 : -1) : Number(t.m[i]);
+        let st = t.m === null ? (ch ? (t.cur ? 3 : 4) : -1) : Number(t.m[i]);
         if (flipping && now - this.flipAt < FLIP_MS * i) st = 3;
         this.tile(s, x, y, P.g, ch, st, ctx, t.cur && shaking, t.cur && i === t.w.length && blink);
       }
@@ -1172,26 +1195,26 @@ class WordRushClient implements GameClient {
     if (this.note && now - this.shakeAt < NOTE_MS && now >= this.shakeAt) return [this.note, C.bred];
     if (me.f & F_SOLVED) return [`cracked it in ${n}! +${me.g ?? 0}${me.f & F_FIRST ? ' · FIRST!' : ''}`, C.bgreen];
     if (me.f & F_FAILED) return ['out of guesses — word at the reveal', C.byellow];
-    if (v.ph === 'count') return ['type your opener…', C.byellow];
+    if (v.ph === 'count') return this.pend || v.op ? ['locked in — it goes at GO', C.bgreen] : ['type your opener · Enter locks it in', C.byellow];
     if (this.pend) return ['checking…', C.gray];
     return [`guess ${Math.min(ROWS, n + 1)} of ${ROWS}${v.hm ? ' · hard mode' : ''}`, C.gray];
   }
 
   /**
-   * One tile of your grid. st: -1 empty, 3 typed (not checked yet), 0 not in
-   * the word, 1 elsewhere, 2 right spot.
+   * One tile of your grid. st: -1 empty, 3 typed, 4 sent (waiting on the host,
+   * or locked in for GO), 0 not in the word, 1 elsewhere, 2 right spot.
    */
   private tile(s: Surface, x: number, y: number, g: GridSt, ch: string, st: number, ctx: ViewCtx, bad: boolean, caret: boolean): void {
     const L = ch.toUpperCase();
     const mid = x + (g.tw >> 1);
     const marked = st >= 0 && st <= 2;
+    const edge = bad ? C.bred : st === 3 ? C.bwhite : st === 4 ? C.bcyan : C.gray;
     if (g.th === 3) {
       if (!marked) {
-        const fg = bad ? C.bred : st === 3 ? C.bwhite : C.gray;
-        s.text(x, y, `┌${'─'.repeat(g.tw - 2)}┐`, fg);
-        s.text(x, y + 1, `│${' '.repeat(g.tw - 2)}│`, fg);
-        s.text(x, y + 2, `└${'─'.repeat(g.tw - 2)}┘`, fg);
-        if (st === 3) s.text(mid, y + 1, L, C.bwhite, -1, BOLD);
+        s.text(x, y, `┌${'─'.repeat(g.tw - 2)}┐`, edge);
+        s.text(x, y + 1, `│${' '.repeat(g.tw - 2)}│`, edge);
+        s.text(x, y + 2, `└${'─'.repeat(g.tw - 2)}┘`, edge);
+        if (st >= 3) s.text(mid, y + 1, L, C.bwhite, -1, BOLD);
         else if (caret) s.text(mid, y + 1, '_', C.bwhite, -1, BOLD);
         return;
       }
@@ -1217,10 +1240,9 @@ class WordRushClient implements GameClient {
     }
     // one row tall
     if (!marked) {
-      const fg = bad ? C.bred : st === 3 ? C.bwhite : C.gray;
-      s.text(x, y, '[', fg);
-      s.text(x + g.tw - 1, y, ']', fg);
-      if (st === 3) s.text(mid, y, L, C.bwhite, -1, BOLD);
+      s.text(x, y, '[', edge);
+      s.text(x + g.tw - 1, y, ']', edge);
+      if (st >= 3) s.text(mid, y, L, C.bwhite, -1, BOLD);
       else if (caret) s.text(mid, y, '_', C.bwhite, -1, BOLD);
       else if (g.tw > 3) s.text(mid, y, '·', C.gray);
       return;
@@ -1421,7 +1443,7 @@ export const wordrushGame: GameDef = {
   max: MAX_PLAYERS,
   bots: true,
   accent: ACCENT,
-  about: `Everyone races to crack the same secret five-letter word, six guesses each. Every letter comes back green (right spot), yellow (in the word, wrong spot) or grey (not in it). You see rivals only as colored squares; their letters and the word stay hidden until the reveal. +${PTS.solve} for cracking it, +${PTS.spare} for each guess to spare, up to +${PTS.speed} for speed and +${PTS.first} for the first to crack it. Words: English (with a dictionary), Hinglish or 18+ (explicit, host's choice).`,
+  about: `Race to crack the same secret five-letter word, six guesses each: letters come back green (right spot), yellow (wrong spot) or grey (not in it). Rivals show only as colored squares until the reveal. Points for the crack, spare guesses, speed and being first. Words: English, Hinglish or 18+.`,
   controls: ['type a word · Enter guess · Backspace delete', 'rivals show as colored squares — letters at the reveal', 'Tab chat (T too, once you are done) · Esc leave'],
   art: ['▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄ ▄▄▄    ■■■■■  ■■■■■', ' C   R   A   N   E     ■■■■■  ■■■■■', '▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀    ■■■■■  ■■···', ' _   _   _   _   _     ·····  ·····'],
   settings: [
@@ -1429,7 +1451,7 @@ export const wordrushGame: GameDef = {
     { key: 'time', label: 'Round time', choices: [{ v: 90, label: '1:30' }, { v: 120, label: '2:00' }, { v: 180, label: '3:00' }], def: 1 },
     // Choice labels stay within the 80-column lobby's value column, arrows included.
     { key: 'words', label: 'Words', choices: [{ v: 'english', label: 'English' }, { v: 'hinglish', label: 'Hinglish' }, { v: 'adult', label: '18+ explicit' }] },
-    { key: 'dict', label: 'Dictionary', choices: [{ v: 'on', label: 'On' }, { v: 'off', label: 'Off: any letters' }] },
+    { key: 'dict', label: 'Dictionary', choices: [{ v: 'on', label: 'On (English)' }, { v: 'off', label: 'Off: any letters' }] },
     { key: 'hard', label: 'Hard mode', choices: [{ v: 'off', label: 'Off' }, { v: 'on', label: 'On' }] },
     { key: 'bots', label: 'Bots', choices: [{ v: 'easy', label: 'Easy' }, { v: 'normal', label: 'Normal' }, { v: 'hard', label: 'Hard' }], def: 1 },
   ],
