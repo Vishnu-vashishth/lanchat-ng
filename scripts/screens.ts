@@ -41,7 +41,7 @@ ta.type(KEY.down); await wait(60);
 shot('arcade');
 
 // How long to let each game run before the shot, and a few moves to make it interesting.
-const ticks: Record<string, number> = { snake: 5200, blast: 6000, paddle: 5000, blocks: 6000, tanks: 4500, doodle: 1500, chain: 600, imposter: 9000 };
+const ticks: Record<string, number> = { snake: 5200, blast: 6000, paddle: 5000, blocks: 6000, sprint: 4500, tanks: 4500, doodle: 1500, chain: 600, imposter: 9000, wordrush: 4500 };
 const moves: Record<string, () => Promise<void>> = {
   doodle: async () => {
     tb.type('sun\r'); ta.type(KEY.enter); await wait(300);

@@ -1053,6 +1053,13 @@ class WordRushClient implements GameClient {
     return 'type a word · Enter guess · Backspace delete · Tab chat';
   }
 
+  /** While you're guessing, T types a letter, so the bottom line offers Tab for chat instead. */
+  bottomLine(frame: unknown, ctx: ViewCtx): string | null {
+    const v = readView(frame);
+    if (!v || !this.guessing(v, this.mine(v, ctx))) return null;
+    return `${this.help(frame, ctx)}${v.ph === 'count' ? ' · Tab chat' : ''} · Esc leave`;
+  }
+
   /** The words in play, for the screen's title bar (the board shows the round and the clock). */
   status(frame: unknown, _ctx: ViewCtx): string {
     const v = readView(frame);

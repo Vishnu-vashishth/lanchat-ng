@@ -852,7 +852,9 @@ export class GameScreen {
       this.canvas.text(this.canvas.w - cells(hint) - 1, y, hint, C.gray, C.black);
       return;
     }
-    this.footer(this.canvas, `${this.safe(() => g.help(frame, ctx), '')} · T chat · Esc leave`);
+    // A game where T types (a typing race) words the whole line itself.
+    const own = this.safe(() => g.bottomLine?.(frame, ctx) ?? null, null);
+    this.footer(this.canvas, typeof own === 'string' ? own : `${this.safe(() => g.help(frame, ctx), '')} · T chat · Esc leave`);
   }
 
   private drawResults(s: Surface, c: TableClient, t: TableData): void {

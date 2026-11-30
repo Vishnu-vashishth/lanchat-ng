@@ -91,6 +91,8 @@ export interface GameClient {
   /** Turn a key into input for the host (undefined = nothing to send). */
   key(k: Key, frame: unknown, ctx: ViewCtx): unknown;
   help(frame: unknown, ctx: ViewCtx): string;
+  /** The whole bottom line, replacing "help · T chat · Esc leave"; for when T types (null = default). */
+  bottomLine?(frame: unknown, ctx: ViewCtx): string | null;
   status?(frame: unknown, ctx: ViewCtx): string;
   scoreboard?(frame: unknown, ctx: ViewCtx): SideLine[];
   /** When non-null, typed text goes to a box with this label instead of chat. */

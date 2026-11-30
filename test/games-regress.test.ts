@@ -103,7 +103,7 @@ function startLogic(id: string, n: number, bots: boolean, settings: Settings = {
 }
 
 test('when everyone else leaves, the last player wins and the match ends', () => {
-  for (const id of ['blast', 'snake', 'paddle', 'blocks', 'tanks']) {
+  for (const id of ['blast', 'snake', 'paddle', 'blocks', 'sprint', 'tanks']) {
     const logic = startLogic(id, 2, false);
     for (let i = 0; i < 80; i++) logic.tick(); // past the countdown
     logic.drop(1);
@@ -217,5 +217,43 @@ test('Enter in an empty input box reaches the game: it locks an Imposter vote', 
   } finally {
     for (const u of uis) u.close();
     for (const n of nodes) n.stop();
+  }
+});
+
+test('the arcade lists every game on an 80x24 screen', async () => {
+  const alice = makeNode('alice');
+  await alice.start();
+  const t = fakeTty(80, 24);
+  const u = makeUi(alice, t);
+  try {
+    t.type('/games\r');
+    await until(() => t.vt.text().includes('START A NEW GAME'), 2000, 'arcade');
+    for (const g of (await import('../src/games/registry.js')).GAMES) assert.ok(t.vt.text().includes(g.title), `${g.title} is listed`);
+    assert.ok(t.vt.lines().length <= 24);
+  } finally {
+    u.close();
+    alice.stop();
+  }
+});
+
+test('mid-race the bottom line does not offer T for chat, because T types', async () => {
+  const alice = makeNode('alice');
+  await alice.start();
+  const t = fakeTty(100, 30);
+  const u = makeUi(alice, t);
+  try {
+    t.type('/play sprint\r');
+    await until(() => t.vt.text().includes('TYPE SPRINT'), 3000, 'lobby');
+    t.type('b'); // a bot to race
+    await until(() => t.vt.text().includes('PLAYERS 2/'), 2000, 'bot seated');
+    t.type(KEY.enter);
+    await until(() => (u.games.client?.frame as { ph?: string } | null)?.ph === 'race', 8000, 'race on');
+    await wait(150);
+    const bottom = t.vt.lines().at(-1) ?? '';
+    assert.ok(bottom.includes('Esc leave'), bottom);
+    assert.ok(!bottom.includes('T chat'), `bottom line: ${bottom}`);
+  } finally {
+    u.close();
+    alice.stop();
   }
 });

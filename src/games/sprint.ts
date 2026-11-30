@@ -1028,9 +1028,14 @@ class SprintClient implements GameClient {
     if (v.me === 2) return 'watching — you can race from the next match';
     if (v.me === 1) return 'you race from the next race — watch this one';
     if (v.ph === 'count') return 'get ready — the passage is below, start typing at GO';
-    // Kept short: the screen adds "· T chat · Esc leave", and it all fits 80 columns.
     if (this.racing(v, ctx)) return v.mf ? 'Backspace fixes · Ctrl+W deletes a word · chat when done' : '+1s a mistake · Space skips a word · chat when done';
     return 'finished! waiting for the others';
+  }
+
+  /** Mid-race T types a letter, so the bottom line must not offer "T chat". */
+  bottomLine(frame: unknown, ctx: ViewCtx): string | null {
+    const v = readView(frame);
+    return v && this.racing(v, ctx) ? `${this.help(frame, ctx)} · Esc leave` : null;
   }
 
   /** Live places: finishers by their place, everyone else by distance (ties share a place). */
