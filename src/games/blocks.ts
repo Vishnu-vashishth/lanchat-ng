@@ -453,8 +453,8 @@ class BlocksGame implements GameLogic {
     return this.seq[s.idx++]!;
   }
 
+  /** The next pieces a seat will get. Read-only: dealing keeps NEXT pieces ready, so a view never draws from the seed. */
   private queue(s: Seat): number[] {
-    this.ensure(s.idx + NEXT);
     return this.seq.slice(s.idx, s.idx + NEXT);
   }
 

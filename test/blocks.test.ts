@@ -132,6 +132,19 @@ function slam(logic: GameLogic, s: Seat): void {
   logic.input(s.slot, DROP);
 }
 
+test('the arcade entry: 2-8 players with bots, and only glyphs the screen can draw', () => {
+  assert.equal(blocksGame.id, 'blocks');
+  assert.equal(blocksGame.title, 'Block Battle');
+  assert.equal(blocksGame.genre, 'real-time');
+  assert.deepEqual([blocksGame.min, blocksGame.max, blocksGame.bots], [2, 8, true]);
+  const text = [blocksGame.title, blocksGame.tag, blocksGame.about, ...blocksGame.controls, ...blocksGame.art].join('');
+  for (const ch of text) assert.equal(safeChar(ch), ch, `undrawable ${JSON.stringify(ch)}`);
+  assert.ok(!/tetr/i.test(text), 'generic names only');
+  for (const s of blocksGame.settings) assert.ok(s.choices.length >= 2 && s.choices[s.def ?? 0], s.key);
+  const wins = blocksGame.settings.find((s) => s.key === 'wins')!;
+  assert.equal(wins.choices[wins.def ?? 0]!.v, 3, 'first to 3 by default');
+});
+
 test('moves land the moment they arrive and stop at walls and the stack', () => {
   const { logic } = start(humans(2));
   const g = toPlay(logic);
@@ -554,19 +567,20 @@ function pieceFits(s: Seat): boolean {
   });
 }
 
-test('bots and inputs replay exactly from the same seed', () => {
-  const run = () => {
+test('bots and inputs replay exactly from the same seed, however often views are taken', () => {
+  const run = (views: boolean) => {
     const { logic, feed } = start([{ slot: 0, nick: 'me', bot: false }, ...bots(4).slice(1)], { wins: 1 }, 21);
     let ticks = 0;
     while (!logic.done && ticks < 20 * 60 * SEC) {
       if (ticks % 7 === 0) logic.input(0, [LEFT, RIGHT, CW, DROP, HOLD, DOWN][(ticks / 7) % 6]!);
       logic.tick();
+      if (views) for (const slot of [0, 1, 2, 3, null]) logic.view(slot);
       ticks++;
     }
     return { ticks, st: logic.standings(), feed, view: JSON.stringify(logic.view(0)) };
   };
-  const a = run();
-  const b = run();
+  const a = run(true);
+  const b = run(false);
   assert.equal(a.ticks, b.ticks);
   assert.deepEqual(a.st, b.st);
   assert.deepEqual(a.feed, b.feed);
