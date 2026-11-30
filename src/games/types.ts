@@ -91,10 +91,15 @@ export interface GameClient {
   /** Turn a key into input for the host (undefined = nothing to send). */
   key(k: Key, frame: unknown, ctx: ViewCtx): unknown;
   help(frame: unknown, ctx: ViewCtx): string;
+  /** The whole bottom line, replacing "help · T chat · Esc leave"; for when T types (null = default). */
+  bottomLine?(frame: unknown, ctx: ViewCtx): string | null;
   status?(frame: unknown, ctx: ViewCtx): string;
   scoreboard?(frame: unknown, ctx: ViewCtx): SideLine[];
   /** When non-null, typed text goes to a box with this label instead of chat. */
   prompt?(frame: unknown, ctx: ViewCtx): string | null;
+  /** Longest text the box takes right now (default 60). */
+  promptMax?(frame: unknown, ctx: ViewCtx): number;
+  /** Turn submitted text into input. Enter in an empty box goes to key() instead. */
   submit?(text: string, frame: unknown, ctx: ViewCtx): unknown;
 }
 
@@ -102,7 +107,7 @@ export interface GameDef {
   id: string;
   title: string;
   tag: string; // one-line pitch
-  genre: string; // 'real-time' | 'party' | 'cards'
+  genre: string; // 'real-time' | 'turn-based' | 'party'
   min: number;
   max: number;
   bots: boolean;

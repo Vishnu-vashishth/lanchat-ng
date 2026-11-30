@@ -2,11 +2,12 @@
 // 'keypress' events. Games read actions from these, never raw escape codes.
 export function toKey(s, raw) {
     const ctrl = !!raw?.ctrl;
-    const meta = !!raw?.meta;
     const shift = !!raw?.shift;
     let name = raw?.name ?? '';
     if (name === 'return')
         name = 'enter';
+    // readline flags a lone Esc as meta (it is the meta prefix); it is a plain Esc.
+    const meta = !!raw?.meta && name !== 'escape';
     const str = typeof s === 'string' ? s : '';
     const single = [...str].length === 1 ? str : '';
     if (!name && single)

@@ -10,8 +10,20 @@ import { bigCenter, bigWidth } from './term/font.js';
 // Physics runs in "units": one column wide, half a row tall, so a ball moves
 // the same visual distance in every direction and can be drawn at half-row
 // resolution with ▀/▄ blocks.
+//
+// Paddles have momentum. A terminal sends no key-up, only one press and then
+// the keyboard's auto-repeat, so each press "drives" the paddle for a few
+// ticks: a tap is a short smooth nudge, holding the key keeps it driving and
+// it speeds up to full pace, and letting go brakes it within a tick or two.
+// Moving while you strike the ball puts spin on it.
 const TICK = 33;
 const SEC = Math.round(1000 / TICK);
+/** Ticks one key press keeps a paddle driving: covers the gap between auto-repeats. */
+const DRIVE = 2;
+/** Per axis: [start speed, acceleration per tick, top speed] in units per tick. */
+const MOTION = { vertical: [0.6, 0.35, 1.9], horizontal: [0.7, 0.42, 2.3] };
+/** Speed kept per tick once the key is let go: a quick, smooth stop. */
+const BRAKE = 0.35;
 const LEFT = 0;
 const RIGHT = 1;
 const TOP = 2;
@@ -44,7 +56,7 @@ class PaddleGame {
         this.rng = ctx.rng;
         this.lives = typeof st.lives === 'number' ? st.lives : 5;
         this.maxBalls = typeof st.balls === 'number' ? st.balls : 3;
-        this.baseSpeed = st.pace === 'fast' ? 0.95 : st.pace === 'chill' ? 0.6 : 0.78;
+        this.baseSpeed = st.pace === 'insane' ? 1.25 : st.pace === 'normal' ? 0.8 : st.pace === 'chill' ? 0.6 : 1.0;
         this.skill = st.bots === 'hard' ? 2 : st.bots === 'easy' ? 0 : 1;
         const n = ctx.players.length;
         const side = ctx.arena.cols >= 111;
@@ -71,6 +83,9 @@ class PaddleGame {
                 bot: p ? p.bot : false,
                 pos: (this.axisMax(sd) + this.axisMin(sd) - len) / 2,
                 target: (this.axisMax(sd) + this.axisMin(sd) - len) / 2,
+                vel: 0,
+                dir: 0,
+                drive: 0,
                 len,
                 grow: 0,
                 lives: p ? this.lives : 0,
@@ -83,7 +98,7 @@ class PaddleGame {
             });
         }
         this.placeNext = this.sides.filter((s) => s.alive).length;
-        this.nextBall = 20 * SEC;
+        this.nextBall = 18 * SEC;
         this.nextOrb = 12 * SEC;
         this.serve(this.newBall(), 0);
     }
@@ -95,10 +110,10 @@ class PaddleGame {
         return side === LEFT || side === RIGHT ? this.U - 4 : this.W - 3;
     }
     baseLen(side) {
-        return side === LEFT || side === RIGHT ? Math.max(6, Math.round(this.U * 0.2)) : Math.max(8, Math.round(this.W * 0.2));
+        return side === LEFT || side === RIGHT ? Math.max(6, Math.round(this.U * 0.18)) : Math.max(8, Math.round(this.W * 0.18));
     }
     newBall() {
-        const b = { x: this.W / 2, y: this.U / 2, vx: 0, vy: 0, speed: this.baseSpeed, last: -1, wait: 0 };
+        const b = { x: this.W / 2, y: this.U / 2, vx: 0, vy: 0, speed: this.baseSpeed, last: -1, wait: 0, rally: 0 };
         this.balls.push(b);
         return b;
     }
@@ -109,8 +124,9 @@ class PaddleGame {
         const a = (this.rng.next() - 0.5) * (Math.PI / 2.6);
         b.x = this.W / 2 + (this.rng.next() - 0.5) * 4;
         b.y = this.U / 2 + (this.rng.next() - 0.5) * 4;
-        b.speed = this.baseSpeed * (1 + Math.min(0.5, this.t / (SEC * 240)));
+        b.speed = this.baseSpeed * (1 + Math.min(0.6, this.t / (SEC * 150)));
         b.last = -1;
+        b.rally = 0;
         b.wait = delay;
         const along = Math.cos(a) * b.speed;
         const across = Math.sin(a) * b.speed;
@@ -131,10 +147,28 @@ class PaddleGame {
         const m = data?.m;
         if (m !== -1 && m !== 1)
             return;
-        // Each press nudges the paddle's target; holding the key glides it.
-        const step = sd.side === LEFT || sd.side === RIGHT ? 4 : 5;
-        const base = Math.max(sd.pos - step / 2, Math.min(sd.pos + step / 2, sd.target));
-        sd.target = this.clamp(sd, base + m * step);
+        // Drive for a few ticks; the next auto-repeat of a held key arrives before
+        // that runs out, so holding keeps the paddle moving without a stutter.
+        sd.dir = m;
+        sd.drive = DRIVE;
+    }
+    /** A player's paddle: speed up while driven, brake hard once the key is let go. */
+    glide(sd) {
+        const [start, acc, top] = sd.side === LEFT || sd.side === RIGHT ? MOTION.vertical : MOTION.horizontal;
+        if (sd.drive > 0) {
+            sd.drive--;
+            sd.vel = Math.sign(sd.vel) === sd.dir ? sd.dir * Math.min(top, Math.abs(sd.vel) + acc) : sd.dir * start;
+        }
+        else {
+            sd.vel = Math.abs(sd.vel) < 0.08 ? 0 : sd.vel * BRAKE;
+            if (sd.vel === 0)
+                sd.dir = 0;
+        }
+        const want = sd.pos + sd.vel;
+        sd.pos = this.clamp(sd, want);
+        if (sd.pos !== want)
+            sd.vel = 0; // reached the end of the wall
+        sd.target = sd.pos;
     }
     clamp(sd, v) {
         return Math.max(this.axisMin(sd.side), Math.min(this.axisMax(sd.side) - sd.len, v));
@@ -173,18 +207,23 @@ class PaddleGame {
                 sd.pos = this.clamp(sd, center - sd.len / 2);
                 sd.target = this.clamp(sd, sd.target);
             }
-            if (sd.bot)
-                this.think(sd);
-            const maxV = sd.bot ? [0.9, 1.3, 1.7][this.skill] : sd.side === LEFT || sd.side === RIGHT ? 1.6 : 2;
+            if (!sd.bot) {
+                this.glide(sd);
+                continue;
+            }
+            this.think(sd);
+            const maxV = [1.0, 1.55, 1.8][this.skill] * (sd.side === LEFT || sd.side === RIGHT ? 1 : 1.2);
+            const before = sd.pos;
             const d = sd.target - sd.pos;
             sd.pos = this.clamp(sd, sd.pos + Math.max(-maxV, Math.min(maxV, d)));
+            sd.vel = sd.pos - before;
         }
         for (const b of [...this.balls])
             this.moveBall(b);
         if (this.t >= this.nextBall && this.balls.length < this.maxBalls) {
             this.serve(this.newBall(), SEC);
             this.ctx.feed('another ball joins the court!');
-            this.nextBall = this.t + 25 * SEC;
+            this.nextBall = this.t + 20 * SEC;
         }
         this.updateOrb();
     }
@@ -252,11 +291,18 @@ class PaddleGame {
             this.takeOrb(b);
         return false;
     }
-    /** Paddle hit: angle by where it struck, speed up a little. */
+    /**
+     * Paddle hit: where it struck sets the angle, a paddle on the move adds spin
+     * in its direction, and every return is faster (edge hits most of all).
+     */
     hit(b, sd, offset) {
         const o = Math.max(-1, Math.min(1, offset));
-        const ang = o * (Math.PI / 3.2);
-        b.speed = Math.min(this.baseSpeed * 2.3, b.speed * 1.045);
+        const spin = Math.max(-0.45, Math.min(0.45, sd.vel * 0.22));
+        const ang = Math.max(-1.13, Math.min(1.13, o * (Math.PI / 3.2) + spin)); // never flatter than ~65°
+        // Long rallies keep raising the speed limit, so every point ends eventually.
+        b.rally = (b.rally || 0) + 1;
+        const cap = this.baseSpeed * Math.min(3.3, 2.6 + 0.035 * b.rally);
+        b.speed = Math.min(cap, b.speed * (Math.abs(o) > 0.7 ? 1.1 : 1.055));
         const along = Math.cos(ang) * b.speed;
         const across = Math.sin(ang) * b.speed;
         if (sd.side === LEFT)
@@ -343,7 +389,7 @@ class PaddleGame {
     think(sd) {
         if (--sd.think > 0)
             return;
-        sd.think = [7, 3, 1][this.skill];
+        sd.think = [6, 2, 1][this.skill];
         const vertical = sd.side === LEFT || sd.side === RIGHT;
         let best = null;
         for (const b of this.balls) {
@@ -366,7 +412,7 @@ class PaddleGame {
                 best = { t, at };
         }
         if (sd.aimErr === 0 || this.rng.chance(0.05))
-            sd.aimErr = (this.rng.next() - 0.5) * 2 * [5, 2, 0.6][this.skill];
+            sd.aimErr = (this.rng.next() - 0.5) * 2 * [4.5, 1.6, 0.5][this.skill];
         const center = best ? best.at + sd.aimErr : (this.axisMin(sd.side) + this.axisMax(sd.side)) / 2;
         sd.target = this.clamp(sd, center - sd.len / 2);
     }
@@ -431,7 +477,7 @@ class PaddleClient {
         if (!mine)
             return 'watching';
         const side = mine[0] ?? 0;
-        return `you guard the ${SIDE_NAMES[side]} wall · ${side < 2 ? '↑↓ / W S' : '←→ / A D'} move (tap or hold)`;
+        return `you guard the ${SIDE_NAMES[side]} wall · ${side < 2 ? '↑↓ / W S' : '←→ / A D'} move (hold to glide) · hit while moving for spin`;
     }
     status(frame) {
         const v = asView(frame);
@@ -584,13 +630,13 @@ export const paddleGame = {
     max: 4,
     bots: true,
     accent: C.bcyan,
-    about: 'Each player guards one wall of the court. Let a ball through and you lose a life; lose them all and your wall turns to stone. Hit the ball with the edge of your paddle to angle it, steer through ◊ orbs for a giant paddle or + orbs to split the ball, and keep up as more balls join and the pace climbs. Two players go left vs right; three or four fill every wall.',
-    controls: ['↑↓ or W S      move (left/right walls)', '←→ or A D      move (top/bottom walls)', 'tap to nudge, hold to glide · T chat · Esc leave'],
+    about: 'Each player guards one wall of the court. Let a ball through and you lose a life; lose them all and your wall turns to stone. Hit the ball with the edge of your paddle to angle it and speed it up, swing your paddle as you hit to curve it, steer through ◊ orbs for a giant paddle or + orbs to split the ball, and keep up as more balls join and every return gets faster. Two players go left vs right; three or four fill every wall.',
+    controls: ['↑↓ or W S      move (left/right walls)', '←→ or A D      move (top/bottom walls)', 'tap to nudge, hold to glide · move while you hit for spin'],
     art: ['▄▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▄', '█      ▀▀▀▀▀       █', '│█        ▄         ', '│█              ◊  █', '│     ·        ▀   █', '█     ▄▄▄▄▄▄       █'],
     settings: [
         { key: 'lives', label: 'Lives', choices: [{ v: 5, label: '5' }, { v: 3, label: '3' }, { v: 8, label: '8' }] },
         { key: 'balls', label: 'Max balls', choices: [{ v: 3, label: '3' }, { v: 2, label: '2' }, { v: 1, label: '1 (classic)' }, { v: 4, label: '4 (chaos)' }] },
-        { key: 'pace', label: 'Pace', choices: [{ v: 'normal', label: 'Normal' }, { v: 'fast', label: 'Fast' }, { v: 'chill', label: 'Chill' }] },
+        { key: 'pace', label: 'Pace', choices: [{ v: 'fast', label: 'Fast' }, { v: 'insane', label: 'Insane' }, { v: 'normal', label: 'Normal' }, { v: 'chill', label: 'Chill' }] },
         { key: 'bots', label: 'Bots', choices: [{ v: 'normal', label: 'Normal' }, { v: 'hard', label: 'Hard' }, { v: 'easy', label: 'Easy' }] },
     ],
     create: (ctx) => new PaddleGame(ctx),

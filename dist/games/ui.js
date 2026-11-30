@@ -59,7 +59,7 @@ export class GameScreen {
             const c = this.hub.host(start.game, this.env.room(), this.size());
             this.view = c ? 'table' : 'arcade';
             if (c)
-                this.note(`you opened a ${c.def.title} table in #${c.room}`);
+                this.note(`you opened ${/^[aeiou]/i.test(c.def.title) ? 'an' : 'a'} ${c.def.title} table in #${c.room}`);
         }
         else if (start.kind === 'join') {
             const c = this.hub.join(start.gid, this.size());
@@ -265,22 +265,25 @@ export class GameScreen {
             const ctx = this.ctx(c, t);
             const prompt = this.safe(() => c.game.prompt?.(c.frame, ctx) ?? null, null);
             if (prompt) {
-                // Free-typing mode (guessing games): letters go to the prompt box.
-                if (k.name === 'enter') {
+                // Free-typing mode (guessing and party games): letters go to the prompt box.
+                if (k.name === 'enter' && this.promptBuf.trim()) {
                     const text = this.promptBuf.trim();
                     this.promptBuf = '';
-                    if (text)
-                        c.input(this.safe(() => c.game.submit?.(text, c.frame, ctx), undefined));
+                    c.input(this.safe(() => c.game.submit?.(text, c.frame, ctx), undefined));
                     return;
                 }
                 if (k.name === 'backspace') {
                     this.promptBuf = [...this.promptBuf].slice(0, -1).join('');
                     return;
                 }
-                if (k.ch && cells(this.promptBuf) < 60) {
-                    this.promptBuf += k.ch;
+                if (k.ch) {
+                    if (cells(this.promptBuf) < this.promptMax(c, ctx))
+                        this.promptBuf += k.ch;
                     return;
                 }
+                // An empty box lets Enter, arrows and the rest through to the game (Enter locks a vote, say).
+                if (k.name === 'enter')
+                    this.promptBuf = '';
             }
             // The game gets first refusal (Esc closes its own pickers); otherwise Esc leaves.
             const out = this.safe(() => c.game.key(k, c.frame, ctx), undefined);
@@ -483,20 +486,24 @@ export class GameScreen {
         const listW = twoCol ? leftW : W - 4;
         const L = s.region(2, top, listW, bottom - top);
         let y = 0;
-        L.text(0, y++, 'OPEN TABLES', C.bwhite, -1, BOLD);
         const tables = list.filter((e) => e.kind === 'table');
-        if (!tables.length)
-            L.text(2, y++, `none in your rooms yet — host one below`, C.gray);
-        list.forEach((e, i) => {
-            if (e.kind !== 'table')
-                return;
-            const ad = e.ad;
-            const on = i === this.sel;
-            const label = `${ad.title} · ${clean(ad.host, 16)}`;
-            const right = `${ad.n}/${ad.max} ${ad.phase === 'lobby' ? 'open' : ad.phase === 'playing' ? 'playing' : 'results'}`;
-            this.listRow(L, y++, listW, label, right, on, ad.phase === 'lobby' ? C.bgreen : C.byellow);
-        });
-        y++;
+        // A small screen with nothing open skips the empty "open tables" section,
+        // so the whole game list and its description still fit.
+        if (twoCol || tables.length) {
+            L.text(0, y++, 'OPEN TABLES', C.bwhite, -1, BOLD);
+            if (!tables.length)
+                L.text(2, y++, `none in your rooms yet — host one below`, C.gray);
+            list.forEach((e, i) => {
+                if (e.kind !== 'table')
+                    return;
+                const ad = e.ad;
+                const on = i === this.sel;
+                const label = `${ad.title} · ${clean(ad.host, 16)}`;
+                const right = `${ad.n}/${ad.max} ${ad.phase === 'lobby' ? 'open' : ad.phase === 'playing' ? 'playing' : 'results'}`;
+                this.listRow(L, y++, listW, label, right, on, ad.phase === 'lobby' ? C.bgreen : C.byellow);
+            });
+            y++;
+        }
         L.text(0, y++, 'START A NEW GAME', C.bwhite, -1, BOLD);
         list.forEach((e, i) => {
             if (e.kind !== 'game')
@@ -524,6 +531,8 @@ export class GameScreen {
         }
         if (chosen && dh >= 6)
             this.drawDetail(s.region(dx, dy, dw, dh), chosen, room);
+        else if (chosen && dh >= 2)
+            this.drawBrief(s.region(dx, dy, dw, dh), chosen, room);
         // recent chat under the list, if there is room
         if (twoCol) {
             const chatTop = y + 2;
@@ -543,6 +552,22 @@ export class GameScreen {
         const rw = cells(right);
         s.text(2, y, fit(label, w - rw - 4), on ? C.bwhite : -1, on ? C.black : -1, on ? BOLD : 0);
         s.text(w - rw, y, right, on ? accent : C.gray, on ? C.black : -1, on && this.env.color ? 0 : on ? REVERSE : 0);
+    }
+    /** How much text the game's prompt box takes right now. */
+    promptMax(c, ctx) {
+        const n = this.safe(() => c.game.promptMax?.(c.frame, ctx) ?? 60, 60);
+        return Number.isInteger(n) && n > 0 ? Math.min(n, 200) : 60;
+    }
+    /** Two lines about the highlighted entry, when the screen has no room for the panel. */
+    drawBrief(s, e, room) {
+        const def = e.kind === 'game' ? e.def : GAMES.find((g) => g.id === e.ad.kind);
+        if (!def) {
+            s.text(0, 0, fit('A game your version does not know: /selfupdate to join it.', s.w), C.byellow);
+            return;
+        }
+        s.text(0, 0, fit(`${def.title}: ${def.tag}`, s.w), def.accent, -1, BOLD);
+        const action = e.kind === 'table' ? `Enter  join ${clean(e.ad.host, 16)}'s table` : `Enter  open a table in #${room}`;
+        s.text(0, s.h - 1, fit(action, s.w), C.bgreen, -1, BOLD);
     }
     drawDetail(s, e, room) {
         const def = e.kind === 'game' ? e.def : GAMES.find((g) => g.id === e.ad.kind);
@@ -810,18 +835,26 @@ export class GameScreen {
                 this.drawLog(s.region(1, by + m.h, s.w - 2, Math.min(2, spare)));
         }
         const prompt = this.safe(() => g.prompt?.(frame, ctx) ?? null, null);
+        if (!prompt)
+            this.promptBuf = ''; // a box that goes away takes its unsent text with it
         if (prompt && this.typing === null) {
             const y = this.canvas.h - 1;
             this.canvas.fill(0, y, this.canvas.w, 1, ' ', -1, C.black);
             const label = ` ${prompt} › `;
             this.canvas.text(0, y, label, C.black, C.byellow, BOLD);
-            const x = this.canvas.text(cells(label), y, this.promptBuf, C.bwhite, C.black);
+            const used = cells(this.promptBuf);
+            const hint = ` ${used ? `${used}/${this.promptMax(c, ctx)} · ` : ''}Enter submit · Esc leave `;
+            // Long text scrolls: show its end, which is where the typing is.
+            const room = Math.max(4, this.canvas.w - cells(label) - cells(hint) - 2);
+            const shown = used > room ? '…' + [...this.promptBuf].slice(-(room - 1)).join('') : this.promptBuf;
+            const x = this.canvas.text(cells(label), y, shown, C.bwhite, C.black);
             this.canvas.set(cells(label) + x, y, '█', C.byellow, C.black);
-            const hint = ' Enter submit · Esc leave ';
             this.canvas.text(this.canvas.w - cells(hint) - 1, y, hint, C.gray, C.black);
             return;
         }
-        this.footer(this.canvas, `${this.safe(() => g.help(frame, ctx), '')} · T chat · Esc leave`);
+        // A game where T types (a typing race) words the whole line itself.
+        const own = this.safe(() => g.bottomLine?.(frame, ctx) ?? null, null);
+        this.footer(this.canvas, typeof own === 'string' ? own : `${this.safe(() => g.help(frame, ctx), '')} · T chat · Esc leave`);
     }
     drawResults(s, c, t) {
         const def = c.def;
@@ -837,7 +870,7 @@ export class GameScreen {
             y += 6;
         }
         else {
-            M.center(y, `★ ${title} ★`, def.accent, -1, BOLD);
+            M.center(y, `◆ ${title} ◆`, def.accent, -1, BOLD);
             y += 2;
         }
         if (winner) {
