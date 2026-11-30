@@ -103,7 +103,7 @@ function startLogic(id: string, n: number, bots: boolean, settings: Settings = {
 }
 
 test('when everyone else leaves, the last player wins and the match ends', () => {
-  for (const id of ['blast', 'snake', 'paddle', 'tanks']) {
+  for (const id of ['blast', 'snake', 'paddle', 'blocks', 'tanks']) {
     const logic = startLogic(id, 2, false);
     for (let i = 0; i < 80; i++) logic.tick(); // past the countdown
     logic.drop(1);

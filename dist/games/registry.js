@@ -1,12 +1,13 @@
 import { snakeGame } from './snake.js';
 import { blastGame } from './blast.js';
 import { paddleGame } from './paddle.js';
+import { blocksGame } from './blocks.js';
 import { tanksGame } from './tanks.js';
 import { doodleGame } from './doodle.js';
 import { chainGame } from './chain.js';
 import { imposterGame } from './imposter.js';
 // Every game the arcade offers, in menu order: action first, then party games.
-export const GAMES = [snakeGame, blastGame, paddleGame, tanksGame, doodleGame, chainGame, imposterGame];
+export const GAMES = [snakeGame, blastGame, paddleGame, blocksGame, tanksGame, doodleGame, chainGame, imposterGame];
 export function gameById(id) {
     return GAMES.find((g) => g.id === id);
 }
