@@ -182,6 +182,43 @@ test('doodle: 18+ words appear only when the host turns them on', () => {
   for (const w of Object.keys(SPELLINGS)) assert.ok(every.has(w), `spelling for unknown word "${w}"`);
 });
 
+test('doodle: Desi theme, an own-words round, and a reroll once a turn', () => {
+  const desi = new Set([DESI_EASY, DESI_MEDIUM, DESI_HARD].flatMap((l) => words(l)));
+  const { logic: dl } = start('doodle', humans(3), { theme: 'desi' }, 4);
+  const pick = inner<{ pickWords(): string[] }>(dl);
+  for (let i = 0; i < 30; i++) assert.ok(pick.pickWords().every((w) => desi.has(w)), 'Desi theme: only Desi words');
+
+  type V = { ph: string; mw?: string[]; ow?: number; o: string[]; oi?: number; rr?: number; dr: number };
+  const { logic } = start('doodle', humans(3), { own: 'on' }, 4);
+  const g = inner<{ own: { word: string; by: number }[] }>(logic);
+  assert.equal((logic.view(0) as V).ph, 'own', 'the match opens with the own-words round');
+  logic.input(0, { a: 'own', t: 'Sharma ji, office canteen, x9, a' }); // two good, two refused
+  logic.input(1, { a: 'own', t: 'pappu bhai' });
+  logic.input(2, { a: 'own', t: 'chai break' });
+  assert.deepEqual((logic.view(0) as V).mw, ['sharma ji', 'office canteen']);
+  assert.equal((logic.view(0) as V).ow, 4);
+  assert.ok(!JSON.stringify(logic.view(2)).includes('pappu'), "nobody sees anyone else's words");
+  logic.input(0, { a: 'own', t: 'alpha, beta, gamma, delta' });
+  assert.equal((logic.view(0) as V).mw!.length, 5, 'at most five each');
+  for (const s of [0, 1, 2]) logic.input(s, { a: 'ready' });
+  logic.tick();
+  const drawer = (logic.view(0) as V).dr;
+  const v = logic.view(drawer) as V;
+  assert.equal(v.ph, 'choose', 'everyone done: the first turn starts');
+  assert.ok(v.oi !== undefined && v.oi >= 0, 'one choice is a player word');
+  const written = g.own.find((x) => x.word === v.o[v.oi!]);
+  assert.ok(written && written.by !== drawer, "and it is someone else's");
+  logic.input(drawer, { a: 'reroll' });
+  const v2 = logic.view(drawer) as V;
+  assert.equal(v2.rr, 0, 'the reroll is used up');
+  assert.ok(v2.o.every((w) => !v.o.includes(w)), 'three new words');
+  logic.input(drawer, { a: 'reroll' });
+  assert.deepEqual((logic.view(drawer) as V).o, v2.o, 'only once a turn');
+  const before = g.own.length;
+  logic.input(drawer, { a: 'pick', i: v2.oi });
+  assert.equal(g.own.length, before - 1, 'a player word is drawn only once');
+});
+
 test('doodle: guesses forgive plurals, spacing and common spellings', () => {
   const yes: [string, string][] = [
     ['boobs', 'boob'], ['condom', 'Condoms!'], ['ice cream', 'icecream'], ['sixty nine', '69'], ['gaand', 'gand'],
