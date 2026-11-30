@@ -674,6 +674,10 @@ class ChainClient implements GameClient {
     return null;
   }
 
+  promptMax(): number {
+    return MAX_TEXT;
+  }
+
   submit(text: string): unknown {
     return { a: 'txt', t: text.slice(0, MAX_TEXT) };
   }

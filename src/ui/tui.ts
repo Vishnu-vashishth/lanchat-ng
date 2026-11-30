@@ -97,7 +97,7 @@ export class Tui {
       this.games,
     );
     this.games.on('ad', (ad: Ad) => {
-      this.sys(`${this.MAGENTA}▶ ${ad.host} opened a ${ad.title} table in #${ad.room}${this.RESET} — type /play to join`);
+      this.sys(`${this.MAGENTA}▶ ${ad.host} opened ${/^[aeiou]/i.test(ad.title) ? 'an' : 'a'} ${ad.title} table in #${ad.room}${this.RESET} — type /play to join`);
     });
 
     this.createRl();

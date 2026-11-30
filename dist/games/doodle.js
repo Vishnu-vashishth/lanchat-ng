@@ -1,29 +1,23 @@
-import { BOLD, C, REVERSE, cells, fit, pad, seatColor } from './term/canvas.js';
+import { BOLD, C, cells, fit, pad, seatColor } from './term/canvas.js';
 import { bigText, bigWidth } from './term/font.js';
 import { ADULT_EASY, ADULT_HARD, ADULT_MEDIUM, EASY, HARD, MEDIUM, accepts, isClose, words } from './words.js';
+import { Paint, PaintKeys, PixelCache, drawBrush, drawPixels, drawToolbar, paintHelp, pendingShape, withPreview } from './paint.js';
 // DOODLE GUESS — one player draws a secret word on a shared canvas while
-// everyone else races to guess it. The canvas is drawn with half-block
-// characters, so every terminal cell holds two square pixels; the artist
-// moves a brush with the arrow keys, picks colors with 1-9, and has fill,
-// undo and brush sizes. Faster guesses score more, the artist scores for
-// every correct guess, and letters get revealed as time runs out. Anyone who
-// walks up mid-game is dealt straight in.
+// everyone else races to guess it. The canvas comes from the shared drawing
+// engine (paint.ts): half-block pixels, a brush on the arrow keys that speeds
+// up when held, colors 1-9, fill, undo, brush sizes and line / box / ring
+// shapes. Faster guesses score more, the artist scores for every correct
+// guess, and letters get revealed as time runs out. Anyone who walks up
+// mid-game is dealt straight in.
 const TICK = 100;
 const SEC = 10;
-const PAPER = 15;
-const PALETTE = [0, 9, 3, 11, 10, 12, 5, 13, 8]; // keys 1-9
-const ERASER = -1;
-const HEX = '0123456789abcdef';
-const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 class DoodleGame {
     ctx;
     tickMs = TICK;
     done = false;
     CW;
     CH;
-    px;
-    cur = { x: 0, y: 0, pen: false, color: 0, size: 1 };
-    undo = [];
+    paint;
     players;
     order;
     turn = -1;
@@ -44,8 +38,6 @@ class DoodleGame {
     revealed = new Set();
     log = [];
     rng;
-    rle = '';
-    dirty = true;
     fastest = null;
     constructor(ctx) {
         this.ctx = ctx;
@@ -67,7 +59,7 @@ class DoodleGame {
         const availRows = ctx.arena.rows - 2 - 4;
         this.CW = Math.max(40, Math.min(availW, 76));
         this.CH = Math.max(10, Math.min(availRows, 20)) * 2;
-        this.px = new Uint8Array(this.CW * this.CH).fill(PAPER);
+        this.paint = new Paint(this.CW, this.CH);
         this.players = ctx.players.map((p) => ({ slot: p.slot, nick: p.nick, score: 0, gain: 0, solved: false, solvedIn: 0, guessed: 0, drawPoints: 0, out: false }));
         this.order = this.rng.shuffle(ctx.players.map((p) => p.slot));
         // Said in the table chat, which every version shows, so nobody is surprised.
@@ -104,10 +96,7 @@ class DoodleGame {
         this.word = '';
         this.revealed.clear();
         this.opts = this.pickWords();
-        this.px.fill(PAPER);
-        this.undo = [];
-        this.dirty = true;
-        Object.assign(this.cur, { x: this.CW >> 1, y: this.CH >> 1, pen: false, color: 0, size: 1 });
+        this.paint.reset();
         for (const p of this.players) {
             p.solved = false;
             p.gain = 0;
@@ -240,98 +229,7 @@ class DoodleGame {
         }
         if (this.phase !== 'draw')
             return;
-        const c = this.cur;
-        switch (o.a) {
-            case 'mv': {
-                const d = DIRS[typeof o.d === 'number' ? o.d : -1];
-                if (!d)
-                    return;
-                c.x = Math.max(0, Math.min(this.CW - 1, c.x + d[0]));
-                c.y = Math.max(0, Math.min(this.CH - 1, c.y + d[1]));
-                if (c.pen)
-                    this.stamp();
-                break;
-            }
-            case 'pen':
-                c.pen = !c.pen;
-                if (c.pen) {
-                    this.snapshot();
-                    this.stamp();
-                }
-                break;
-            case 'col':
-                if (o.c === ERASER)
-                    c.color = ERASER;
-                else if (typeof o.c === 'number' && o.c >= 0 && o.c < PALETTE.length)
-                    c.color = Math.floor(o.c);
-                break;
-            case 'size':
-                if (o.s === 1 || o.s === -1)
-                    c.size = Math.max(1, Math.min(3, c.size + o.s));
-                break;
-            case 'fill':
-                this.snapshot();
-                this.fill();
-                break;
-            case 'undo': {
-                const prev = this.undo.pop();
-                if (prev) {
-                    this.px = prev;
-                    this.dirty = true;
-                }
-                break;
-            }
-            case 'clear':
-                this.snapshot();
-                this.px.fill(PAPER);
-                this.dirty = true;
-                break;
-            default:
-                break;
-        }
-    }
-    ink() {
-        return this.cur.color === ERASER ? PAPER : PALETTE[this.cur.color];
-    }
-    snapshot() {
-        this.undo.push(this.px.slice());
-        if (this.undo.length > 25)
-            this.undo.shift();
-    }
-    stamp() {
-        const r = this.cur.size - 1;
-        const col = this.ink();
-        for (let y = this.cur.y - r; y <= this.cur.y + r; y++)
-            for (let x = this.cur.x - r; x <= this.cur.x + r; x++)
-                if (x >= 0 && y >= 0 && x < this.CW && y < this.CH)
-                    this.px[y * this.CW + x] = col;
-        this.dirty = true;
-    }
-    fill() {
-        const start = this.cur.y * this.CW + this.cur.x;
-        const from = this.px[start];
-        const to = this.ink();
-        if (from === to)
-            return;
-        const q = [start];
-        this.px[start] = to;
-        for (let h = 0; h < q.length; h++) {
-            const i = q[h];
-            const x = i % this.CW;
-            const y = Math.floor(i / this.CW);
-            for (const [dx, dy] of DIRS.slice(0, 4)) {
-                const nx = x + dx;
-                const ny = y + dy;
-                if (nx < 0 || ny < 0 || nx >= this.CW || ny >= this.CH)
-                    continue;
-                const n = ny * this.CW + nx;
-                if (this.px[n] !== from)
-                    continue;
-                this.px[n] = to;
-                q.push(n);
-            }
-        }
-        this.dirty = true;
+        this.paint.apply(o);
     }
     guess(p, raw) {
         const text = raw.replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -383,23 +281,6 @@ class DoodleGame {
             this.revealTurn('everyone got it');
     }
     // ---- views ----
-    encode() {
-        if (!this.dirty)
-            return this.rle;
-        const out = [];
-        let run = 1;
-        for (let i = 1; i <= this.px.length; i++) {
-            if (i < this.px.length && this.px[i] === this.px[i - 1]) {
-                run++;
-                continue;
-            }
-            out.push(HEX[this.px[i - 1]] + (run > 1 ? run.toString(36) : ''));
-            run = 1;
-        }
-        this.rle = out.join(',');
-        this.dirty = false;
-        return this.rle;
-    }
     hint() {
         return [...this.word].map((c, i) => (/[a-z]/i.test(c) ? (this.revealed.has(i) ? c : '_') : c)).join('');
     }
@@ -414,8 +295,8 @@ class DoodleGame {
         return {
             cw: this.CW,
             ch: this.CH,
-            px: this.encode(),
-            cur: [this.cur.x, this.cur.y, this.cur.pen ? 1 : 0, this.cur.color, this.cur.size],
+            px: this.paint.encode(),
+            cur: this.paint.brush(isArtist),
             ph: this.phase,
             t: Math.max(0, Math.ceil(this.phaseT / SEC)),
             dr: this.drawer,
@@ -454,26 +335,10 @@ function asView(f) {
         return null;
     return { ...v, sc: v.sc.slice(0, 16), log: Array.isArray(v.log) ? v.log.slice(-20) : [], sv: Array.isArray(v.sv) ? v.sv.slice(0, 16) : [], o: Array.isArray(v.o) ? v.o.slice(0, 3) : [] }; // cap list sizes from the network
 }
-function decode(rle, n) {
-    const px = new Uint8Array(n).fill(PAPER);
-    let i = 0;
-    for (const run of rle.split(',')) {
-        if (!run)
-            continue;
-        const col = HEX.indexOf(run[0]);
-        const len = run.length > 1 ? parseInt(run.slice(1), 36) : 1;
-        if (col < 0 || !Number.isFinite(len))
-            break;
-        px.fill(col, i, Math.min(n, i + len));
-        i += len;
-        if (i >= n)
-            break;
-    }
-    return px;
-}
 class DoodleClient {
     sel = 0;
-    cache = { rle: "", n: 0, px: new Uint8Array(0) };
+    cache = new PixelCache();
+    brush = new PaintKeys();
     measure(frame, aw, ah) {
         const v = asView(frame);
         if (!v)
@@ -504,7 +369,8 @@ class DoodleClient {
     }
     key(k, frame, ctx) {
         const v = asView(frame);
-        if (!v || !this.artist(v, ctx) || k.ctrl || k.meta)
+        // (A lone Esc arrives flagged as meta; the brush needs it to cancel a shape.)
+        if (!v || !this.artist(v, ctx) || k.ctrl || (k.meta && k.name !== 'escape'))
             return undefined;
         if (v.ph === 'choose') {
             const n = v.o.length || 1;
@@ -524,26 +390,7 @@ class DoodleClient {
         }
         if (v.ph !== 'draw')
             return undefined;
-        const move = { up: 0, right: 1, down: 2, left: 3, home: 4, pageup: 5, end: 6, pagedown: 7 };
-        if (k.name in move)
-            return { a: 'mv', d: move[k.name] };
-        if (k.name === 'space')
-            return { a: 'pen' };
-        if (/^[1-9]$/.test(k.name))
-            return { a: 'col', c: Number(k.name) - 1 };
-        if (k.name === '0' || k.name === 'e')
-            return { a: 'col', c: ERASER };
-        if (k.name === '+' || k.name === '=' || k.name === ']')
-            return { a: 'size', s: 1 };
-        if (k.name === '-' || k.name === '[')
-            return { a: 'size', s: -1 };
-        if (k.name === 'f')
-            return { a: 'fill' };
-        if (k.name === 'u' || k.name === 'z')
-            return { a: 'undo' };
-        if (k.name === 'c')
-            return { a: 'clear' };
-        return undefined;
+        return this.brush.key(k, ctx.now, v.cur);
     }
     help(frame, ctx) {
         const v = asView(frame);
@@ -553,7 +400,7 @@ class DoodleClient {
             if (v.ph === 'choose')
                 return '↑↓ pick a word · Enter confirm (or 1 2 3)';
             if (v.ph === 'draw')
-                return 'arrows draw · Space pen · 1-9 color · 0 erase · +/- size · F fill · U undo · C clear';
+                return paintHelp(pendingShape(v.cur, v.cw, v.ch)?.shape ?? null);
         }
         return 'type to guess · Enter send';
     }
@@ -600,9 +447,7 @@ class DoodleClient {
         const W = v.cw;
         const rows = v.ch / 2;
         const n = v.cw * v.ch;
-        if (this.cache.rle !== v.px || this.cache.n !== n)
-            this.cache = { rle: v.px, n, px: decode(v.px, n) };
-        const px = this.cache.px;
+        const px = this.cache.get(v.px, n);
         const artist = this.artist(v, ctx);
         const blink = Math.floor(ctx.now / 300) % 2 === 0;
         const accent = seatColor(v.dr);
@@ -626,56 +471,17 @@ class DoodleClient {
             s.text(0, 0, ` the word was: ${v.w.toUpperCase()} `, C.black, C.bcyan, BOLD);
         const clock = `${v.t}s`;
         s.text(s.w - cells(clock) - 1, 0, clock, v.t <= 10 && v.ph === 'draw' ? (blink ? C.bred : C.bwhite) : C.bwhite, -1, BOLD);
-        // canvas
+        // canvas, with the artist's pending line / box / ring dashed in
         s.box(0, 1, W + 2, rows + 2, accent, -1, 'single');
-        for (let r = 0; r < rows; r++) {
-            for (let x = 0; x < W; x++) {
-                const top = px[r * 2 * W + x];
-                const bot = px[(r * 2 + 1) * W + x];
-                if (ctx.color) {
-                    if (top === bot)
-                        s.put(1 + x, 2 + r, '█', top, -1, 0);
-                    else
-                        s.put(1 + x, 2 + r, '▀', top, bot, 0);
-                }
-                else {
-                    const t = top !== PAPER;
-                    const b = bot !== PAPER;
-                    s.put(1 + x, 2 + r, t && b ? '█' : t ? '▀' : b ? '▄' : ' ', -1, -1, 0);
-                }
-            }
-        }
+        const shown = artist && v.ph === 'draw' ? withPreview(px, W, v.ch, v.cur) : px;
+        drawPixels(s, 1, 2, W, rows, shown, ctx.color);
         // the brush, visible to everyone so the artist can point at things
-        const [cx = 0, cy = 0, pen = 0, color = 0, size = 1] = v.cur;
-        if (v.ph === 'draw') {
-            const ink = color === ERASER ? PAPER : PALETTE[color] ?? 0;
-            const r = Math.floor(cy / 2);
-            const under = px[(cy % 2 ? cy - 1 : cy + 1) * W + cx] ?? PAPER;
-            const mark = pen ? ink : blink ? 0 : 9;
-            if (ctx.color) {
-                if (cy % 2 === 0)
-                    s.put(1 + cx, 2 + r, '▀', mark, under, 0);
-                else
-                    s.put(1 + cx, 2 + r, '▄', mark, under, 0);
-            }
-            else
-                s.put(1 + cx, 2 + r, pen ? '●' : '+', -1, -1, REVERSE);
-        }
+        if (v.ph === 'draw')
+            drawBrush(s, 1, 2, W, v.ch, shown, v.cur, ctx.color, blink);
         // toolbar
         const ty = rows + 3;
-        if (artist && v.ph === 'draw') {
-            let x = 0;
-            PALETTE.forEach((c, i) => {
-                const on = color === i;
-                x += s.text(x, ty, `${i + 1}`, on ? C.bwhite : C.gray, -1, on ? BOLD | REVERSE : 0);
-                x += s.text(x, ty, '██', c, -1, 0);
-                x += 1;
-            });
-            x += s.text(x, ty, '0', color === ERASER ? C.bwhite : C.gray, -1, color === ERASER ? BOLD | REVERSE : 0);
-            x += s.text(x, ty, '░░', C.bwhite) + 2;
-            x += s.text(x, ty, `size ${'■'.repeat(Math.max(1, Math.min(3, size)))}${'□'.repeat(3 - Math.max(1, Math.min(3, size)))}`, C.bwhite) + 2;
-            s.text(x, ty, pen ? 'PEN DOWN' : 'pen up', pen ? C.black : C.gray, pen ? C.bgreen : -1, BOLD);
-        }
+        if (artist && v.ph === 'draw')
+            drawToolbar(s, 0, ty, v.cur, pendingShape(v.cur, W, v.ch)?.shape ?? null);
         else if (v.ph === 'draw') {
             const solved = v.sv.length;
             const guessers = v.sc.filter((r) => !r[4] && r[0] !== v.dr).length;
@@ -735,7 +541,12 @@ export const doodleGame = {
     bots: false,
     accent: C.bmagenta,
     about: 'Take turns drawing a secret word on a shared canvas while everyone else types guesses. The quicker you guess, the more you score, and the artist earns points for every right answer. Close guesses get a private nudge and letters are revealed as the clock runs down. People who walk up mid-game are dealt straight in. The host can turn on 18+ words.',
-    controls: ['artist: arrows move the brush · Space pen up/down', '        1-9 colors · 0 eraser · +/- size · F fill · U undo', 'guessers: just type and press Enter'],
+    controls: [
+        'artist: arrows move the brush (hold = faster, Shift = jump) · Space pen',
+        '        1-9 colors · 0 eraser · +/- size · F fill · U undo · C clear',
+        '        L line · R box · O ring: press, move, press again · Esc cancels',
+        'guessers: just type and press Enter',
+    ],
     art: ['┌────────────────────┐', '│███████▀▀▀▀▀▀▀██████│', '│█████▀  ▄▄▄  ▀██████│', '│████   █   █   █████│', '│█████▄  ▀▀▀  ▄██████│', '└────────────────────┘'],
     settings: [
         { key: 'rounds', label: 'Rounds', choices: [{ v: 2, label: '2 (everyone draws twice)' }, { v: 3, label: '3' }, { v: 1, label: '1' }] },

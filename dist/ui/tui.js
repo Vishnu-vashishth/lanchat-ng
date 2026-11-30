@@ -76,7 +76,7 @@ export class Tui {
             exit: () => this.exitGame(),
         }, this.games);
         this.games.on('ad', (ad) => {
-            this.sys(`${this.MAGENTA}▶ ${ad.host} opened a ${ad.title} table in #${ad.room}${this.RESET} — type /play to join`);
+            this.sys(`${this.MAGENTA}▶ ${ad.host} opened ${/^[aeiou]/i.test(ad.title) ? 'an' : 'a'} ${ad.title} table in #${ad.room}${this.RESET} — type /play to join`);
         });
         this.createRl();
         // Prepend so this runs before readline's own keypress handler: the status

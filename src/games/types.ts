@@ -95,6 +95,9 @@ export interface GameClient {
   scoreboard?(frame: unknown, ctx: ViewCtx): SideLine[];
   /** When non-null, typed text goes to a box with this label instead of chat. */
   prompt?(frame: unknown, ctx: ViewCtx): string | null;
+  /** Longest text the box takes right now (default 60). */
+  promptMax?(frame: unknown, ctx: ViewCtx): number;
+  /** Turn submitted text into input. Enter in an empty box goes to key() instead. */
   submit?(text: string, frame: unknown, ctx: ViewCtx): unknown;
 }
 
@@ -102,7 +105,7 @@ export interface GameDef {
   id: string;
   title: string;
   tag: string; // one-line pitch
-  genre: string; // 'real-time' | 'party' | 'cards'
+  genre: string; // 'real-time' | 'turn-based' | 'party'
   min: number;
   max: number;
   bots: boolean;

@@ -459,7 +459,7 @@ test('imposter: the controls — clue / say / guess box, and the vote cursor', (
   assert.deepEqual(picks, [...order, order[0]], '↓ walks the others in table order and wraps; you are skipped');
   assert.equal(client.key(key('up'), f, ctx), null);
   const back = client.key(key('right'), f, ctx) as { s: number };
-  assert.equal(back.s, order[0], '→ locks a vote too (Enter stays with an open input box)');
+  assert.equal(back.s, order[0], '→ locks a vote too');
   logic.input(me, back);
   f = view(logic, me);
   assert.equal((f as ImposterView).mv, order[0]);

@@ -69,7 +69,7 @@ test('game messages are validated before use', () => {
 });
 
 test('every game has a playable definition and is findable by name', () => {
-  assert.ok(GAMES.length >= 4);
+  assert.deepEqual(GAMES.map((g) => g.id), ['snake', 'blast', 'paddle', 'tanks', 'doodle', 'chain', 'imposter']);
   for (const g of GAMES) {
     assert.ok(g.min >= 1 && g.max >= g.min, g.id);
     assert.equal(findGame(g.id), g);

@@ -776,6 +776,11 @@ class ImposterClient implements GameClient {
     return 'say';
   }
 
+  promptMax(frame: unknown, ctx: ViewCtx): number {
+    const label = this.prompt(frame, ctx);
+    return label === 'clue' ? CLUE_MAX : label === 'guess the word' ? 40 : SAY_MAX;
+  }
+
   submit(text: string, frame: unknown, ctx: ViewCtx): unknown {
     const t = text.slice(0, SAY_MAX);
     const label = this.prompt(frame, ctx);
@@ -798,7 +803,7 @@ class ImposterClient implements GameClient {
       this.cursor = opts[(i + 1) % opts.length]!;
       return null;
     }
-    // While the input box is up the chat screen keeps Enter for itself, so → locks a vote too.
+    // Enter (with an empty input box) or → locks a vote.
     if (k.name === 'enter' || k.name === 'right') return { a: 'vote', s: this.cursor };
     return undefined;
   }
@@ -819,7 +824,7 @@ class ImposterClient implements GameClient {
         if (v.cur === ctx.me) return `YOUR TURN · type one clue (1-3 words, ${CLUE_MAX} letters, not your word) · Enter`;
         return `${this.name(v, ctx, v.cur)} is giving a clue · type to chat`;
       case 'vote':
-        return '↑↓ choose a suspect · → lock your vote (change any time) · type to talk';
+        return '↑↓ choose a suspect · Enter or → lock your vote (change any time) · type to talk';
       case 'guess':
         return rv.imp === ctx.me ? "one guess: type the civilians' word and press Enter" : `${this.name(v, ctx, rv.imp)} is guessing the word — don't say it!`;
       case 'reveal':
@@ -1164,7 +1169,7 @@ export const imposterGame: GameDef = {
   accent: C.bblue,
   about:
     "Everyone gets the same secret word except the imposter. Take turns giving one short clue, talk it over, then vote someone out. With Similar word the imposter gets a close cousin (chai instead of coffee) and doesn't know it; with No word they know, see only the category, and if caught can steal the round by naming the word. +100 for each vote on the imposter, +250 to an imposter who gets away. Words: Everyday, Desi or 18+ (explicit, host's choice).",
-  controls: ['your turn: type one short clue (never your word) · Enter', 'vote: ↑↓ pick a suspect · → lock it in, change until time is up', 'type any time to talk · Tab room chat · Esc leave'],
+  controls: ['your turn: type one short clue (never your word) · Enter', 'vote: ↑↓ pick a suspect · Enter locks it in, change until time is up', 'type any time to talk · Tab room chat · Esc leave'],
   art: ['   ●       ●       ●   ?   ●   ', '  ▀█▀     ▀█▀     ▀█▀     ▀█▀  ', '  ▐ ▌     ▐ ▌     ▐ ▌     ▐ ▌  ', ' "chai"  "chai" "coffee" "chai"'],
   settings: [
     { key: 'rounds', label: 'Rounds', choices: [{ v: 3, label: '3' }, { v: 5, label: '5' }, { v: 7, label: '7' }], def: 1 },

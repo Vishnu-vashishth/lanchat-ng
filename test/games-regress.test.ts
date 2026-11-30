@@ -10,6 +10,7 @@ import { Tui } from '../src/ui/tui.js';
 import { GameHub } from '../src/games/hub.js';
 import { TableHost } from '../src/games/host.js';
 import { Canvas } from '../src/games/term/canvas.js';
+import { toKey } from '../src/games/term/keys.js';
 import { gameById } from '../src/games/registry.js';
 import { makeRng } from '../src/games/rng.js';
 import type { GameDef, Settings } from '../src/games/types.js';
@@ -102,7 +103,7 @@ function startLogic(id: string, n: number, bots: boolean, settings: Settings = {
 }
 
 test('when everyone else leaves, the last player wins and the match ends', () => {
-  for (const id of ['blast', 'snake', 'paddle']) {
+  for (const id of ['blast', 'snake', 'paddle', 'tanks']) {
     const logic = startLogic(id, 2, false);
     for (let i = 0; i < 80; i++) logic.tick(); // past the countdown
     logic.drop(1);
@@ -177,5 +178,44 @@ test('the arcade highlight stays on its game when a new table appears', async ()
     assert.equal(ua.games.hosted?.def.id, 'blast');
   } finally {
     done();
+  }
+});
+
+test('a lone Esc is a plain Esc, so games can use it', () => {
+  const esc = toKey('\x1b', { name: 'escape', meta: true, sequence: '\x1b' }); // what readline sends
+  assert.equal(esc?.name, 'escape');
+  assert.equal(esc?.meta, false);
+  assert.equal(toKey('x', { name: 'x', meta: true })?.meta, true, 'Alt+x keeps its meta flag');
+});
+
+test('Enter in an empty input box reaches the game: it locks an Imposter vote', async () => {
+  const nodes = ['alice', 'bob', 'carol'].map(makeNode);
+  for (const n of nodes) await n.start();
+  const ttys = nodes.map(() => fakeTty(120, 36));
+  const uis = nodes.map((n, i) => makeUi(n, ttys[i]!));
+  const [ta, tb, tc] = ttys as [ReturnType<typeof fakeTty>, ReturnType<typeof fakeTty>, ReturnType<typeof fakeTty>];
+  try {
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) await nodes[j]!.connect('127.0.0.1', nodes[i]!.boundPort);
+    await until(() => nodes.every((n) => n.listPeers().length === 2 && n.listPeers().every((p) => p.nick !== '(unknown)')), 6000, 'mesh');
+    ta.type('/play imposter\r');
+    await until(() => tb.vt.text().includes('opened an Imposter table') && tc.vt.text().includes('opened an Imposter table'), 4000, 'invites');
+    tb.type('/play\r');
+    tc.type('/play\r');
+    await until(() => ta.vt.text().includes('PLAYERS 3/10'), 4000, 'seated');
+    ta.type(KEY.enter);
+    const ub = uis[1]!;
+    await until(() => !!ub.games.client?.frame, 4000, 'playing');
+    // Skip the clue rounds: straight to the vote.
+    const logic = (uis[0]!.games.hosted as unknown as { logic: { startVote(): void; seats: { slot: number; vote: number }[] } }).logic;
+    logic.startVote();
+    await until(() => (ub.games.client!.frame as { ph?: string }).ph === 'vote', 3000, 'vote phase');
+    const me = ub.games.client!.table!.you!;
+    tb.type(KEY.enter); // nothing typed, so the key goes to the game
+    await until(() => logic.seats.find((s) => s.slot === me)!.vote >= 0, 2000, 'vote locked with Enter');
+    tb.type('sus\r'); // with text in the box, Enter still sends it to the table talk
+    await until(() => ta.vt.text().includes('sus'), 3000, 'talk delivered');
+  } finally {
+    for (const u of uis) u.close();
+    for (const n of nodes) n.stop();
   }
 });
