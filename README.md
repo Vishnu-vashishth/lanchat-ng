@@ -148,6 +148,7 @@ rematch.
 | **Doodle Chain** | `chain` | 3–12 | Telephone with drawings: everyone writes a prompt, the next person draws it, the next describes the drawing, the next draws that description, and so on. Then the showcase plays every chain from start to finish so the whole table can watch it go wrong. Everyday, Desi and 18+ prompt packs. |
 | **Imposter** | `imposter` | 3–10 | Everyone gets the same secret word except one player, who gets a similar one and doesn't know it. Give one short clue each, talk it over, vote out the imposter. Or switch modes: the imposter knows, has to bluff, and gets one guess at the word to steal the round. Everyday, Desi and 18+ word packs. |
 | **Word Rush** | `wordrush` | 2–12, bots | Everyone races to crack the same five-letter word in six guesses. You see your rivals' progress only as colored squares; the letters come out at the reveal. English (with a real dictionary), Hinglish and 18+ packs, an optional hard mode, and bots that guess like people. |
+| **Lexicon** | `lexicon` | 1–12, bots | A vocabulary race. Each round shows what a secret word means and a sentence with a gap where it goes: **type the word**, **pick it from four**, or see a word and **pick its meaning** (or mix all three). Nearly 3,000 real English words in four levels (Everyday, Intermediate, Advanced, Expert), or *Rising* from easy to hard as the match goes on. Hints unlock as the clock runs (the other clue, the first letter, a similar word, more letters) and `?` takes one early for 20 points. Close spellings get a private nudge, a wrong word from the list shows you what it means, British and American spellings both count, and every round ends on a word card with the meaning, the example and similar and opposite words. Play alone with bots to practise. |
 
 Controls are on screen everywhere: arrow keys or WASD to move, Space for the
 main action. **The chat keeps going while you play.** Room messages scroll in
@@ -156,9 +157,10 @@ Ctrl+X / F2 still blanks the screen instantly.
 
 How it works: the player who opens a table runs the match on their machine
 and sends each player only what that seat may see: in Doodle Guess only the
-artist and the people who solved it ever receive the word, and in Imposter
-nobody's word or vote leaves the host before the reveal. Players send key
-presses. The board sizes itself to the smallest terminal at the table; 80×24 works, bigger looks
+artist and the people who solved it ever receive the word, in Imposter
+nobody's word or vote leaves the host before the reveal, and in Lexicon
+nobody sees anyone else's guesses, or who picked right, before the word card.
+Players send key presses. The board sizes itself to the smallest terminal at the table; 80×24 works, bigger looks
 better. You need a terminal with ANSI support: Windows Terminal, macOS
 Terminal or iTerm2, or any Linux terminal.
 
