@@ -8,8 +8,9 @@ import { doodleGame } from './doodle.js';
 import { chainGame } from './chain.js';
 import { imposterGame } from './imposter.js';
 import { wordrushGame } from './wordrush.js';
+import { lexiconGame } from './lexicon.js';
 // Every game the arcade offers, in menu order: action first, then party games.
-export const GAMES = [snakeGame, blastGame, paddleGame, blocksGame, sprintGame, tanksGame, doodleGame, chainGame, imposterGame, wordrushGame];
+export const GAMES = [snakeGame, blastGame, paddleGame, blocksGame, sprintGame, tanksGame, doodleGame, chainGame, imposterGame, wordrushGame, lexiconGame];
 export function gameById(id) {
     return GAMES.find((g) => g.id === id);
 }
